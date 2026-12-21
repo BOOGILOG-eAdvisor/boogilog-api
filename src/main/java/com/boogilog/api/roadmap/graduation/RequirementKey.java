@@ -1,0 +1,21 @@
+package com.boogilog.api.roadmap.graduation;
+
+/** graduation_requirements.requirement_key 에 쓰는 값 */
+public final class RequirementKey {
+
+    public static final String TOTAL_CREDITS = "TOTAL_CREDITS";
+    public static final String GENERAL_CREDITS = "GENERAL_CREDITS";
+    public static final String MAJOR_CREDITS = "MAJOR_CREDITS";
+    public static final String TRACK_CREDITS = "TRACK_CREDITS";
+    public static final String TRACK_FOUNDATION_CREDITS = "TRACK_FOUNDATION_CREDITS";
+    public static final String TRACK_REQUIRED_CREDITS = "TRACK_REQUIRED_CREDITS";
+    public static final String TRACK_ELECTIVE_CREDITS = "TRACK_ELECTIVE_CREDITS";
+    public static final String EXTRA_POINTS = "EXTRA_POINTS";
+    public static final String EXTRA_POINTS_PER_SEMESTER = "EXTRA_POINTS_PER_SEMESTER";
+
+    /** 융합전공Ⅰ = 1·2트랙 각각 39학점 */
+    public static final String DOUBLE_TRACK = "융합전공Ⅰ";
+
+    private RequirementKey() {
+    }
+}
