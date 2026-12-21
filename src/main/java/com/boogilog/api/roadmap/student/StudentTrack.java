@@ -10,7 +10,8 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 /**
- * 학생이 고른 1·2트랙 (ERD student_tracks). 선택 API(/me/tracks)는 윤경 담당이라 여기서는 읽기만 함.
+ * 학생이 고른 1·2트랙 (ERD student_tracks).
+ * 선택 API(/me/tracks)는 윤경 담당: 생성자와 changeUnit()만 추가했고 필드는 그대로.
  */
 @Entity
 @Table(name = "student_tracks")
@@ -24,6 +25,18 @@ public class StudentTrack {
     @Id
     private Integer trackSlot;
     private String academicUnitId;
+
+    /** 트랙을 새로 고를 때 (윤경 /me/tracks). trackSlot: 1 = 1트랙, 2 = 2트랙 */
+    public StudentTrack(Long userId, Integer trackSlot, String academicUnitId) {
+        this.userId = userId;
+        this.trackSlot = trackSlot;
+        this.academicUnitId = academicUnitId;
+    }
+
+    /** 이미 고른 칸의 트랙을 바꿀 때 (윤경 /me/tracks) */
+    public void changeUnit(String academicUnitId) {
+        this.academicUnitId = academicUnitId;
+    }
 
     @Getter
     @NoArgsConstructor
