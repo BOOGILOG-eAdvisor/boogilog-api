@@ -9,6 +9,8 @@ spring:
     hibernate:
       ddl-auto: create
     show-sql: true
+    # 테이블을 만든 뒤에 data.sql(로드맵 엔진 시드)을 넣는다. data.sql 은 H2 같은 내장 DB에서만 실행됨
+    defer-datasource-initialization: true
   h2:
     console:
       enabled: true

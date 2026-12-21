@@ -1,0 +1,32 @@
+package com.boogilog.api.roadmap.school;
+
+import jakarta.persistence.Entity;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+
+/** 학과·학부·전공·트랙 마스터 (ERD academic_units). 예: T038 웹공학 트랙 */
+@Entity
+@Table(name = "academic_units")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class AcademicUnit {
+
+    @Id
+    private String unitId;
+    private String collegeName;
+    private String departmentName;
+    private String unitName;
+    private String unitType;
+    private Integer referenceYear;
+    private String pdfPage;
+    private String reviewStatus;
+    private Boolean selectionEligible;
+
+    /** 화면에 보여줄 이름. 트랙은 "웹공학" → "웹공학트랙" */
+    public String getDisplayName() {
+        return "트랙".equals(unitType) ? unitName + "트랙" : unitName;
+    }
+}
