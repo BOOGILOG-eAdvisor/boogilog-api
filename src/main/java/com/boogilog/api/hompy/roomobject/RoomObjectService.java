@@ -30,8 +30,7 @@ public class RoomObjectService {
     @Transactional
     public RoomObjectResponse linkPost(Long userId, Long objectId, Long postId) {
         RoomObject object = roomObjectRepository.findById(objectId)
-                .orElseThrow(() -> ApiException.notFound("오브젝트를 찾을 수 없어요: " + objectId));
-        if (!object.isOwnedBy(userId)) {
+                .orElseThrow(() -> ApiException.notFound("OBJECT_NOT_FOUND", "오브젝트를 찾을 수 없어요"));        if (!object.isOwnedBy(userId)) {
             throw ApiException.forbidden("내 오브젝트만 바꿀 수 있어요");
         }
         Post post = postService.findPost(postId);

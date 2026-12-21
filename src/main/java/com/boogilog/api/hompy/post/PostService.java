@@ -53,6 +53,5 @@ public class PostService {
 
     public Post findPost(Long postId) {
         return postRepository.findById(postId)
-                .orElseThrow(() -> ApiException.notFound("게시글을 찾을 수 없어요: " + postId));
-    }
+                .orElseThrow(() -> ApiException.notFound("POST_NOT_FOUND", "게시글을 찾을 수 없어요"));    }
 }
