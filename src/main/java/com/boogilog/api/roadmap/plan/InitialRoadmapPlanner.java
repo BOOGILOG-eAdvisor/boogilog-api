@@ -31,6 +31,8 @@ import java.util.Set;
  *    전선은 권장 학기가 아직 안 지난 과목을 먼저 고른다.
  * 4. 과목을 권장 학기 칸에 넣는다. 권장 학기가 지났으면 같은 학기(1학기/2학기) 중 가장 가까운 앞으로의 칸에,
  *    칸이 학기당 최대 학점(18)을 넘으면 다음 같은 학기 칸으로 민다. 그래도 없으면 아무 빈 칸, 끝까지 없으면 4-2에 넣고 경고.
+ *    학기당 최대 학점은 기본 18. 단, 채우기 시작하는 첫 학기는 직전 학기 평점이 4.0 이상이면 21
+ *    (그 뒤 학기는 아직 성적을 모르니 18).
  * 5. 교양이 모자라면 "교양 선택" 빈칸(3학점), 졸업학점(130)까지 모자라면 "자유 선택" 빈칸을 앞 학기부터 채운다.
  */
 public final class InitialRoadmapPlanner {
@@ -95,6 +97,18 @@ public final class InitialRoadmapPlanner {
             return new Plan(blocks, warnings);
         }
         final int firstSlot = Math.max(0, start);
+
+        // 학기별 최대 학점: 첫 학기만 직전 학기 성적우수면 늘려 준다
+        double[] cap = new double[SLOTS];
+        java.util.Arrays.fill(cap, maxCredits);
+        Double honorGpa = rules.get(HONOR_GPA_THRESHOLD);
+        Double honorMax = rules.get(HONOR_MAX_CREDITS_PER_SEMESTER);
+        Double prevGpa = termGpa(completions, startTerm.previous());
+        if (honorGpa != null && honorMax != null && prevGpa != null && prevGpa >= honorGpa) {
+            cap[firstSlot] = honorMax;
+            warnings.add("직전 학기 평점 " + prevGpa + " (" + honorGpa + " 이상)이라 " + year(firstSlot) + "학년 "
+                    + semester(firstSlot) + "학기는 " + honorMax.intValue() + "학점까지 넣었어요");
+        }
 
         // 3. 남은 전공 과목 고르기 (수강 중인 과목은 들은 것으로 보고 계산)
         CreditAnalyzer.Result done = CreditAnalyzer.analyze(asIfCompleted(completions, creditLookup), tracks, rules,
@@ -161,7 +175,7 @@ public final class InitialRoadmapPlanner {
             double credits = cc.getCredits().doubleValue();
             int wanted = recommendedSlot(cc);
             int preferred = Math.max(firstSlot, wanted);
-            int slot = findSlot(load, preferred, cc.getRecommendedSemester(), credits, maxCredits);
+            int slot = findSlot(load, preferred, cc.getRecommendedSemester(), credits, cap);
             String reason = c.track().name() + " " + cc.getCompletionCategory() + " · 권장 "
                     + cc.getRecommendedYear() + "학년 " + cc.getRecommendedSemester() + "학기";
             String note = null;
@@ -187,9 +201,9 @@ public final class InitialRoadmapPlanner {
         double totalGap = gap(rules.get(TOTAL_CREDITS), done.earnedCredits() + plannedMajor + Math.max(0, generalGap));
         int generalBlocks = (int) Math.ceil(generalGap / EMPTY_BLOCK_CREDITS);
         int freeBlocks = (int) Math.ceil(totalGap / EMPTY_BLOCK_CREDITS);
-        int unplaced = fillEmpty(blocks, load, firstSlot, maxCredits, generalBlocks, "교양 선택",
+        int unplaced = fillEmpty(blocks, load, firstSlot, cap, generalBlocks, "교양 선택",
                 "교양 " + (int) generalGap + "학점 더 필요");
-        unplaced += fillEmpty(blocks, load, firstSlot, maxCredits, freeBlocks, "자유 선택",
+        unplaced += fillEmpty(blocks, load, firstSlot, cap, freeBlocks, "자유 선택",
                 "졸업학점까지 " + (int) totalGap + "학점 더 필요 (교양·전공 아무거나)");
         if (unplaced > 0) {
             warnings.add("학기당 " + (int) maxCredits + "학점 한도로는 졸업학점까지 " + (int) (unplaced * EMPTY_BLOCK_CREDITS)
@@ -202,14 +216,14 @@ public final class InitialRoadmapPlanner {
     }
 
     /** 같은 학기(1·2) 칸 중 preferred 이후 → 아무 칸 preferred 이후 → 없으면 -1 */
-    private static int findSlot(double[] load, int preferred, int semester, double credits, double max) {
+    private static int findSlot(double[] load, int preferred, int semester, double credits, double[] cap) {
         for (int s = preferred; s < SLOTS; s++) {
-            if (semester(s) == semester && load[s] + credits <= max) {
+            if (semester(s) == semester && load[s] + credits <= cap[s]) {
                 return s;
             }
         }
         for (int s = preferred; s < SLOTS; s++) {
-            if (load[s] + credits <= max) {
+            if (load[s] + credits <= cap[s]) {
                 return s;
             }
         }
@@ -217,13 +231,13 @@ public final class InitialRoadmapPlanner {
     }
 
     /** 빈칸을 앞 학기부터 한 칸씩 돌아가며 넣는다. 못 넣은 개수를 돌려준다 */
-    private static int fillEmpty(List<PlannedBlock> blocks, double[] load, int start, double max, int count,
+    private static int fillEmpty(List<PlannedBlock> blocks, double[] load, int start, double[] cap, int count,
                                  String title, String reason) {
         int placed = 0;
         while (placed < count) {
             int best = -1;
             for (int s = start; s < SLOTS; s++) {
-                if (load[s] + EMPTY_BLOCK_CREDITS <= max && (best < 0 || load[s] < load[best])) {
+                if (load[s] + EMPTY_BLOCK_CREDITS <= cap[s] && (best < 0 || load[s] < load[best])) {
                     best = s;
                 }
             }
@@ -255,6 +269,24 @@ public final class InitialRoadmapPlanner {
                     .createdAt(c.getCreatedAt()).build());
         }
         return result;
+    }
+
+    /** 그 학기에 성적이 나온 과목들의 평점 (없으면 null) */
+    static Double termGpa(List<CourseCompletion> completions, Term term) {
+        double points = 0;
+        double credits = 0;
+        for (CourseCompletion c : completions) {
+            if (c.getCompletionStatus() != CompletionStatus.COMPLETED || c.getEarnedCredits() == null
+                    || c.getAcademicYear() != term.year() || c.getSemester() != term.semester()) {
+                continue;
+            }
+            var gp = com.boogilog.api.roadmap.completion.GradePoint.of(c.getGradeValue());
+            if (gp.isPresent()) {
+                points += gp.get() * c.credits();
+                credits += c.credits();
+            }
+        }
+        return credits == 0 ? null : Math.round(points / credits * 100) / 100.0;
     }
 
     private static double remainingOf(CreditAnalyzer.TrackProgress p, String category) {

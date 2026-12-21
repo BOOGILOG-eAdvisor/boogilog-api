@@ -18,6 +18,10 @@ public record Term(int year, int semester) implements Comparable<Term> {
         return semester == 1 ? new Term(year, 2) : new Term(year + 1, 1);
     }
 
+    public Term previous() {
+        return semester == 2 ? new Term(year, 1) : new Term(year - 1, 2);
+    }
+
     @Override
     public int compareTo(Term o) {
         return year != o.year ? Integer.compare(year, o.year) : Integer.compare(semester, o.semester);

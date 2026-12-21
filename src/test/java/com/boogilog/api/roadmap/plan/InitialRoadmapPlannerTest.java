@@ -91,6 +91,30 @@ class InitialRoadmapPlannerTest {
     }
 
     @Test
+    @DisplayName("직전 학기 평점이 4.0 이상이면 첫 학기는 한도를 늘려 준다")
+    void honorStudentGetsMoreCredits() {
+        TrackCurriculum t = TrackCurriculum.of("H", "H트랙", List.of(
+                curriculum("H", "H1", "H1", "전필", 2, 1),
+                curriculum("H", "H2", "H2", "전필", 2, 1),
+                curriculum("H", "H3", "H3", "전필", 2, 1)));
+        GraduationRuleSet rules = GraduationRuleSet.of(Map.of(MAX_CREDITS_PER_SEMESTER, 6.0,
+                HONOR_GPA_THRESHOLD, 4.0, HONOR_MAX_CREDITS_PER_SEMESTER, 9.0));
+
+        // 2025 입학, 지금 2026-1(기록 없음) → 2-1 부터. 직전 학기 1-2 평점 (4.5+4.0)/2 = 4.25
+        Plan honor = InitialRoadmapPlanner.plan(2025, new Term(2026, 1), List.of(t), List.of(
+                completed("P1", "교양", "A+", 2025, 2, 1), completed("P2", "교양", "A0", 2025, 2, 1)),
+                rules, Map.of(), true);
+        assertThat(find(honor, "H3")).extracting(PlannedBlock::year, PlannedBlock::semester).containsExactly(2, 1);
+        assertThat(honor.warnings()).contains("직전 학기 평점 4.25 (4.0 이상)이라 2학년 1학기는 9학점까지 넣었어요");
+
+        // 평점 3.75 면 그대로 6학점 → H3 은 다음 1학기(3-1)로
+        Plan normal = InitialRoadmapPlanner.plan(2025, new Term(2026, 1), List.of(t), List.of(
+                completed("P1", "교양", "A0", 2025, 2, 1), completed("P2", "교양", "B+", 2025, 2, 1)),
+                rules, Map.of(), true);
+        assertThat(find(normal, "H3")).extracting(PlannedBlock::year, PlannedBlock::semester).containsExactly(3, 1);
+    }
+
+    @Test
     @DisplayName("빈 로드맵은 들은 과목만")
     void emptyModeOnlyHistory() {
         TrackCurriculum a = TrackCurriculum.of("A", "A트랙", List.of(curriculum("A", "A2", "A2", "전필", 2, 1)));
