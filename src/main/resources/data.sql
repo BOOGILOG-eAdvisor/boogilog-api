@@ -289,6 +289,7 @@ INSERT INTO graduation_requirements (academic_unit_id, admission_year_from, admi
   (NULL, 2017, NULL, '융합전공Ⅰ', 'TRACK_ELECTIVE_CREDITS', '>=', 21, 'CREDIT', '학사규칙10', 2, 'VERIFIED', '전공선택 21'),
   (NULL, 2016, NULL, NULL, 'EXTRA_POINTS', '>=', 800, 'POINT', '학사규칙10', 10, 'VERIFIED', '비교과 800P (R009)'),
   (NULL, 2016, NULL, NULL, 'EXTRA_POINTS_PER_SEMESTER', '<=', 200, 'POINT', NULL, NULL, 'VERIFIED', '학기당 200P 인정, 초과분 200P 한도 이월 (공식웹_학사규칙)'),
+  (NULL, 2016, NULL, NULL, 'MAX_CREDITS_PER_SEMESTER', '<=', 18, 'CREDIT', '학사규칙10', 11, 'VERIFIED', '학기당 최대 18학점 (R010, 성적우수·학사경고 예외는 미반영)'),
   (NULL, 2024, NULL, NULL, 'GENERAL_REQUIRED_CREDITS', '>=', 13, 'CREDIT', NULL, NULL, 'PENDING', '24학번 교필 13 — 학번별 차이 확인 전이라 엔진 미사용');
 
 -- 시연용 가상 학생 (synthetic) id 1, 2, 7

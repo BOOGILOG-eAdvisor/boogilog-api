@@ -1,0 +1,333 @@
+package com.boogilog.api.roadmap.plan;
+
+import com.boogilog.api.common.ApiException;
+import com.boogilog.api.roadmap.completion.CourseCompletion;
+import com.boogilog.api.roadmap.completion.CourseCompletionRepository;
+import com.boogilog.api.roadmap.completion.CourseCompletionService;
+import com.boogilog.api.roadmap.graduation.GraduationRuleSet;
+import com.boogilog.api.roadmap.graduation.RequirementKey;
+import com.boogilog.api.roadmap.graduation.Term;
+import com.boogilog.api.roadmap.graduation.TrackCurriculum;
+import com.boogilog.api.roadmap.graduation.TrackCurriculumLoader;
+import com.boogilog.api.roadmap.plan.InitialRoadmapPlanner.Plan;
+import com.boogilog.api.roadmap.plan.InitialRoadmapPlanner.PlannedBlock;
+import com.boogilog.api.roadmap.plan.dto.BlockCreateRequest;
+import com.boogilog.api.roadmap.plan.dto.BlockUpdateRequest;
+import com.boogilog.api.roadmap.plan.dto.RoadmapCreateRequest;
+import com.boogilog.api.roadmap.plan.dto.RoadmapResponse;
+import com.boogilog.api.roadmap.plan.dto.RoadmapSummaryResponse;
+import com.boogilog.api.roadmap.plan.dto.RoadmapUpdateRequest;
+import com.boogilog.api.roadmap.school.AcademicUnitRepository;
+import com.boogilog.api.roadmap.school.CourseCatalogRepository;
+import com.boogilog.api.roadmap.school.CurriculumCourse;
+import com.boogilog.api.roadmap.school.CurriculumCourseRepository;
+import com.boogilog.api.roadmap.school.GraduationRequirementRepository;
+import com.boogilog.api.roadmap.student.StudentProfile;
+import com.boogilog.api.roadmap.student.StudentProfileRepository;
+import com.boogilog.api.roadmap.student.StudentTrack;
+import com.boogilog.api.roadmap.student.StudentTrackRepository;
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** 로드맵 만들기·보기·고치기. 남의 로드맵은 못 보고 못 고친다 (Fork 공개는 #3). */
+@Service
+@RequiredArgsConstructor
+public class RoadmapService {
+
+    private final RoadmapRepository roadmapRepository;
+    private final RoadmapBlockRepository blockRepository;
+    private final StudentProfileRepository profileRepository;
+    private final StudentTrackRepository trackRepository;
+    private final AcademicUnitRepository unitRepository;
+    private final CourseCatalogRepository catalogRepository;
+    private final CurriculumCourseRepository curriculumRepository;
+    private final GraduationRequirementRepository requirementRepository;
+    private final CourseCompletionRepository completionRepository;
+    private final CourseCompletionService completionService;
+    private final TrackCurriculumLoader trackLoader;
+    private final Clock clock;
+
+    // ───────────────────────── 로드맵 ─────────────────────────
+
+    @Transactional(readOnly = true)
+    public List<RoadmapSummaryResponse> list(Long userId) {
+        return roadmapRepository.findByUserIdOrderByIdAsc(userId).stream().map(r -> {
+            List<RoadmapBlock> blocks = blocksOf(r.getId());
+            double credits = blocks.stream().mapToDouble(RoadmapBlock::credits).sum();
+            return new RoadmapSummaryResponse(r.getId(), r.getTitle(), r.isPrimary(), r.getPostgradPlan(), credits,
+                    blocks.size(), r.getUpdatedAt());
+        }).toList();
+    }
+
+    @Transactional
+    public RoadmapResponse create(Long userId, RoadmapCreateRequest req) {
+        StudentProfile profile = profileRepository.findById(userId)
+                .orElseThrow(() -> ApiException.notFound("학적 정보를 찾을 수 없어요. 프로필을 먼저 입력해 주세요"));
+        List<String> trackIds = trackIds(userId, req);
+        boolean recommended = req.mode() != RoadmapCreateRequest.Mode.EMPTY;
+        if (recommended && trackIds.isEmpty()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "자동으로 채우려면 1트랙을 먼저 골라 주세요");
+        }
+        List<TrackCurriculum> tracks = trackLoader.load(trackIds);
+        String completionType = tracks.size() >= 2 ? RequirementKey.DOUBLE_TRACK : null;
+        GraduationRuleSet rules = GraduationRuleSet.from(requirementRepository.findAll(),
+                profile.getAdmissionYear(), profile.getAdmissionUnitId(), completionType);
+
+        Plan plan = InitialRoadmapPlanner.plan(profile.getAdmissionYear(), Term.of(LocalDate.now(clock)), tracks,
+                completionRepository.findByUserIdOrderByAcademicYearAscSemesterAscIdAsc(userId), rules,
+                completionService.curriculumCredits(), recommended);
+
+        LocalDateTime now = LocalDateTime.now(clock);
+        boolean first = roadmapRepository.findByUserIdOrderByIdAsc(userId).isEmpty();
+        Roadmap roadmap = roadmapRepository.save(new Roadmap(userId, req.title().trim(), first, req.postgradPlan(), now));
+
+        Map<String, Integer> order = new HashMap<>();
+        for (PlannedBlock b : plan.blocks()) {
+            int sort = order.merge(b.year() + "-" + b.semester(), 1, Integer::sum);
+            blockRepository.save(RoadmapBlock.builder()
+                    .roadmapId(roadmap.getId()).blockType(b.blockType()).courseCode(b.courseCode())
+                    .courseCompletionId(b.courseCompletionId()).targetYear(b.year()).targetSemester(b.semester())
+                    .sortOrder(sort).title(b.title()).plannedCredits(BigDecimal.valueOf(b.credits()))
+                    .status(b.status()).note(b.note()).recommendationReason(b.reason())
+                    .build());
+        }
+        return toResponse(roadmap, plan.warnings(), trackIds);
+    }
+
+    @Transactional(readOnly = true)
+    public RoadmapResponse detail(Long userId, Long roadmapId) {
+        Roadmap r = owned(userId, roadmapId);
+        return toResponse(r, List.of(), myTrackIds(userId));
+    }
+
+    @Transactional
+    public RoadmapResponse update(Long userId, Long roadmapId, RoadmapUpdateRequest req) {
+        Roadmap r = owned(userId, roadmapId);
+        LocalDateTime now = LocalDateTime.now(clock);
+        if (req.title() != null) {
+            if (req.title().isBlank()) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "로드맵 이름을 적어 주세요");
+            }
+            r.rename(req.title().trim(), now);
+        }
+        if (req.postgradPlan() != null) {
+            r.changePostgradPlan(req.postgradPlan(), now);
+        }
+        if (Boolean.TRUE.equals(req.isPrimary())) {
+            // 대표 로드맵은 한 사람당 하나
+            roadmapRepository.findByUserIdOrderByIdAsc(userId).stream()
+                    .filter(other -> !other.getId().equals(r.getId()) && other.isPrimary())
+                    .forEach(other -> other.markPrimary(false, now));
+            r.markPrimary(true, now);
+        } else if (Boolean.FALSE.equals(req.isPrimary())) {
+            r.markPrimary(false, now);
+        }
+        return toResponse(r, List.of(), myTrackIds(userId));
+    }
+
+    @Transactional
+    public void delete(Long userId, Long roadmapId) {
+        Roadmap r = owned(userId, roadmapId);
+        blockRepository.deleteByRoadmapId(r.getId());
+        roadmapRepository.delete(r);
+    }
+
+    // ───────────────────────── 블록 ─────────────────────────
+
+    @Transactional
+    public RoadmapResponse addBlock(Long userId, Long roadmapId, BlockCreateRequest req) {
+        Roadmap r = owned(userId, roadmapId);
+        String code = req.courseCode() == null ? null : req.courseCode().trim().toUpperCase();
+        String title = req.title() == null ? null : req.title().trim();
+        BigDecimal credits = req.credits();
+        if (req.blockType() == BlockType.COURSE) {
+            if (code == null || code.isEmpty()) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "과목 블록은 과목코드가 필요해요");
+            }
+            CurriculumCourse cc = curriculumRepository.findAll().stream()
+                    .filter(c -> code.equals(c.getCourseCode())).findFirst().orElse(null);
+            String catalogName = catalogRepository.findById(code).map(c -> c.getCourseName()).orElse(null);
+            if (title == null || title.isEmpty()) {
+                title = catalogName != null ? catalogName : cc != null ? cc.getReportedCourseName() : null;
+            }
+            if (title == null) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "학교 데이터에 없는 과목이에요. 과목명을 같이 적어 주세요");
+            }
+            if (credits == null) {
+                credits = cc != null ? cc.getCredits() : BigDecimal.valueOf(CourseCompletionService.DEFAULT_CREDITS);
+            }
+        } else if (title == null || title.isEmpty()) {
+            title = req.blockType() == BlockType.EMPTY ? "비어 있음" : null;
+            if (title == null) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "블록 이름을 적어 주세요");
+            }
+        }
+        int sort = semesterBlocks(r.getId(), req.year(), req.semester()).size() + 1;
+        blockRepository.save(RoadmapBlock.builder()
+                .roadmapId(r.getId()).blockType(req.blockType())
+                .courseCode(req.blockType() == BlockType.COURSE ? code : null)
+                .programId(req.blockType() == BlockType.EXTRACURRICULAR ? req.programId() : null)
+                .targetYear(req.year()).targetSemester(req.semester()).sortOrder(sort).title(title)
+                .plannedCredits(credits).plannedPoints(req.points()).status(req.status()).note(req.note())
+                .build());
+        r.touch(LocalDateTime.now(clock));
+        return toResponse(r, List.of(), myTrackIds(userId));
+    }
+
+    @Transactional
+    public RoadmapResponse updateBlock(Long userId, Long blockId, BlockUpdateRequest req) {
+        RoadmapBlock block = blockRepository.findById(blockId)
+                .orElseThrow(() -> ApiException.notFound("블록을 찾을 수 없어요"));
+        Roadmap r = owned(userId, block.getRoadmapId());
+        if (req.status() != null) {
+            block.changeStatus(req.status());
+        }
+        if (req.note() != null) {
+            block.changeNote(req.note());
+        }
+        if (req.year() != null || req.semester() != null || req.sortOrder() != null) {
+            int fromYear = block.getTargetYear();
+            int fromSemester = block.getTargetSemester();
+            int toYear = req.year() != null ? req.year() : fromYear;
+            int toSemester = req.semester() != null ? req.semester() : fromSemester;
+
+            List<RoadmapBlock> target = new ArrayList<>(semesterBlocks(r.getId(), toYear, toSemester));
+            target.removeIf(b -> b.getId().equals(block.getId()));
+            int index = req.sortOrder() == null ? target.size() : Math.min(req.sortOrder() - 1, target.size());
+            target.add(index, block);
+            block.moveTo(toYear, toSemester, index + 1);
+            renumber(target);
+            if (fromYear != toYear || fromSemester != toSemester) {
+                List<RoadmapBlock> source = new ArrayList<>(semesterBlocks(r.getId(), fromYear, fromSemester));
+                source.removeIf(b -> b.getId().equals(block.getId()));
+                renumber(source);
+            }
+        }
+        r.touch(LocalDateTime.now(clock));
+        return toResponse(r, List.of(), myTrackIds(userId));
+    }
+
+    @Transactional
+    public void deleteBlock(Long userId, Long blockId) {
+        RoadmapBlock block = blockRepository.findById(blockId)
+                .orElseThrow(() -> ApiException.notFound("블록을 찾을 수 없어요"));
+        Roadmap r = owned(userId, block.getRoadmapId());
+        blockRepository.delete(block);
+        List<RoadmapBlock> rest = new ArrayList<>(
+                semesterBlocks(r.getId(), block.getTargetYear(), block.getTargetSemester()));
+        rest.removeIf(b -> b.getId().equals(block.getId()));
+        renumber(rest);
+        r.touch(LocalDateTime.now(clock));
+    }
+
+    // ───────────────────────── 도우미 ─────────────────────────
+
+    private Roadmap owned(Long userId, Long roadmapId) {
+        Roadmap r = roadmapRepository.findById(roadmapId)
+                .orElseThrow(() -> ApiException.notFound("로드맵을 찾을 수 없어요"));
+        if (!r.isOwnedBy(userId)) {
+            throw ApiException.forbidden("내 로드맵만 보고 고칠 수 있어요");
+        }
+        return r;
+    }
+
+    private List<String> trackIds(Long userId, RoadmapCreateRequest req) {
+        if (req.track1Id() == null && req.track2Id() == null) {
+            return myTrackIds(userId);
+        }
+        List<String> ids = new ArrayList<>();
+        for (String id : new String[] {req.track1Id(), req.track2Id()}) {
+            if (id == null || id.isBlank()) {
+                continue;
+            }
+            if (!unitRepository.existsById(id)) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "트랙을 찾을 수 없어요: " + id);
+            }
+            if (ids.contains(id)) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "1트랙과 2트랙은 서로 달라야 해요");
+            }
+            ids.add(id);
+        }
+        return ids;
+    }
+
+    private List<String> myTrackIds(Long userId) {
+        return trackRepository.findByUserIdOrderByTrackSlot(userId).stream()
+                .map(StudentTrack::getAcademicUnitId).toList();
+    }
+
+    private List<RoadmapBlock> blocksOf(Long roadmapId) {
+        return blockRepository.findByRoadmapIdOrderByTargetYearAscTargetSemesterAscSortOrderAsc(roadmapId);
+    }
+
+    private List<RoadmapBlock> semesterBlocks(Long roadmapId, int year, int semester) {
+        return blockRepository.findByRoadmapIdAndTargetYearAndTargetSemesterOrderBySortOrderAsc(roadmapId, year,
+                semester);
+    }
+
+    private static int rank(String category) {
+        return switch (category) {
+            case "전필" -> 3;
+            case "전기" -> 2;
+            default -> 1;
+        };
+    }
+
+    private static void renumber(List<RoadmapBlock> blocks) {
+        for (int i = 0; i < blocks.size(); i++) {
+            blocks.get(i).changeSortOrder(i + 1);
+        }
+    }
+
+    /**
+     * 블록 이수구분: 내 트랙 교육과정 기준. 트랙마다 다르면 전필 > 전기 > 전선 (한 트랙에서라도 필수면 필수로 보여줌).
+     * 교육과정에 없으면 이수 기록의 구분.
+     */
+    private RoadmapResponse toResponse(Roadmap r, List<String> warnings, List<String> trackIds) {
+        blockRepository.flush();
+        Map<String, String> category = new HashMap<>();
+        for (TrackCurriculum t : trackLoader.load(trackIds)) {
+            t.byCode().forEach((code, cc) -> category.merge(code, cc.getCompletionCategory(),
+                    (a, b) -> rank(b) > rank(a) ? b : a));
+        }
+        Map<Long, String> completionCategory = new HashMap<>();
+        completionRepository.findByUserIdOrderByAcademicYearAscSemesterAscIdAsc(r.getUserId())
+                .forEach(c -> completionCategory.put(c.getId(), c.getCompletionCategory()));
+
+        Map<String, List<RoadmapResponse.Block>> bySemester = new LinkedHashMap<>();
+        Map<String, Double> credits = new HashMap<>();
+        for (RoadmapBlock b : blocksOf(r.getId())) {
+            String key = b.getTargetYear() + "-" + b.getTargetSemester();
+            String cat = b.getCourseCode() != null ? category.get(b.getCourseCode()) : null;
+            if (cat == null && b.getCourseCompletionId() != null) {
+                cat = completionCategory.get(b.getCourseCompletionId());
+            }
+            bySemester.computeIfAbsent(key, k -> new ArrayList<>()).add(new RoadmapResponse.Block(
+                    b.getId(), b.getBlockType(), b.getCourseCode(), b.getProgramId(), b.getTitle(), cat,
+                    b.getPlannedCredits() == null ? null : b.getPlannedCredits().doubleValue(),
+                    b.getPlannedPoints() == null ? null : b.getPlannedPoints().doubleValue(),
+                    b.getStatus(), b.getRecommendationReason(), b.getNote(), b.getSortOrder()));
+            credits.merge(key, b.credits(), Double::sum);
+        }
+        List<RoadmapResponse.Semester> semesters = new ArrayList<>();
+        bySemester.forEach((key, blocks) -> {
+            String[] ys = key.split("-");
+            semesters.add(new RoadmapResponse.Semester(Integer.parseInt(ys[0]), Integer.parseInt(ys[1]),
+                    credits.get(key), blocks));
+        });
+        return new RoadmapResponse(r.getId(), r.getUserId(), r.getTitle(), r.isPrimary(), r.getPostgradPlan(),
+                semesters, warnings.stream().filter(Objects::nonNull).toList());
+    }
+}

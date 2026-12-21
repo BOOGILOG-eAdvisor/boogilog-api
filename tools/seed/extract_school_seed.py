@@ -29,6 +29,7 @@ REQUIREMENTS = [
     (None, 2017, None, "융합전공Ⅰ", "TRACK_ELECTIVE_CREDITS", ">=", 21, "CREDIT", "학사규칙10", 2, "VERIFIED", "전공선택 21"),
     (None, 2016, None, None, "EXTRA_POINTS", ">=", 800, "POINT", "학사규칙10", 10, "VERIFIED", "비교과 800P (R009)"),
     (None, 2016, None, None, "EXTRA_POINTS_PER_SEMESTER", "<=", 200, "POINT", None, None, "VERIFIED", "학기당 200P 인정, 초과분 200P 한도 이월 (공식웹_학사규칙)"),
+    (None, 2016, None, None, "MAX_CREDITS_PER_SEMESTER", "<=", 18, "CREDIT", "학사규칙10", 11, "VERIFIED", "학기당 최대 18학점 (R010, 성적우수·학사경고 예외는 미반영)"),
     (None, 2024, None, None, "GENERAL_REQUIRED_CREDITS", ">=", 13, "CREDIT", None, None, "PENDING", "24학번 교필 13 — 학번별 차이 확인 전이라 엔진 미사용"),
 ]
 

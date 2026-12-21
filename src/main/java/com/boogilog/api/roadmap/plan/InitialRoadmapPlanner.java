@@ -1,0 +1,288 @@
+package com.boogilog.api.roadmap.plan;
+
+import static com.boogilog.api.roadmap.graduation.RequirementKey.*;
+
+import com.boogilog.api.roadmap.completion.CompletionStatus;
+import com.boogilog.api.roadmap.completion.CourseCompletion;
+import com.boogilog.api.roadmap.completion.CourseCompletionService;
+import com.boogilog.api.roadmap.graduation.CreditAnalyzer;
+import com.boogilog.api.roadmap.graduation.GraduationRuleSet;
+import com.boogilog.api.roadmap.graduation.Term;
+import com.boogilog.api.roadmap.graduation.TrackCurriculum;
+import com.boogilog.api.roadmap.school.CurriculumCourse;
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * 초기 로드맵 자동 배치 (순수 로직, DB 없이 테스트 가능). 학기는 1-1 ~ 4-2 의 8칸.
+ *
+ * 1. 이미 들은 과목(COMPLETED)과 듣는 중인 과목(IN_PROGRESS)을 들은 학기 칸에 그대로 놓는다.
+ *    (학년 = 들은 연도 - 입학연도 + 1. 재수강은 마지막 것만, F·NP 는 뺌)
+ * 2. 앞으로 채울 칸은 "이번 학기"부터. 이번 학기에 이미 이수 기록이 있으면 다음 학기부터.
+ * 3. 남은 전공 과목을 고른다.
+ *    ① 두 트랙의 안 들은 전필 전부와, 기준(3학점)이 모자랄 때만 전기 (1트랙 → 2트랙)
+ *    ② 그다음 트랙별로 전선을 트랙 합계(39)를 채울 만큼만.
+ *    두 트랙에 다 있는 과목은 한 번만 넣고 먼저 넣은 트랙에 센다.
+ *    전선은 권장 학기가 아직 안 지난 과목을 먼저 고른다.
+ * 4. 과목을 권장 학기 칸에 넣는다. 권장 학기가 지났으면 같은 학기(1학기/2학기) 중 가장 가까운 앞으로의 칸에,
+ *    칸이 학기당 최대 학점(18)을 넘으면 다음 같은 학기 칸으로 민다. 그래도 없으면 아무 빈 칸, 끝까지 없으면 4-2에 넣고 경고.
+ * 5. 교양이 모자라면 "교양 선택" 빈칸(3학점), 졸업학점(130)까지 모자라면 "자유 선택" 빈칸을 앞 학기부터 채운다.
+ */
+public final class InitialRoadmapPlanner {
+
+    public static final double DEFAULT_MAX_CREDITS = 18;
+    static final double EMPTY_BLOCK_CREDITS = 3;
+    static final int SLOTS = 8;
+
+    private InitialRoadmapPlanner() {
+    }
+
+    public record PlannedBlock(int year, int semester, BlockType blockType, String courseCode, Long courseCompletionId,
+                               String title, double credits, BlockStatus status, String reason, String note) {
+    }
+
+    public record Plan(List<PlannedBlock> blocks, List<String> warnings) {
+    }
+
+    public static Plan plan(int admissionYear, Term current, List<TrackCurriculum> tracks,
+                            List<CourseCompletion> completions, GraduationRuleSet rules,
+                            Map<String, Double> creditLookup, boolean fillFuture) {
+        List<PlannedBlock> blocks = new ArrayList<>();
+        List<String> warnings = new ArrayList<>();
+        double maxCredits = rules.get(MAX_CREDITS_PER_SEMESTER) != null
+                ? rules.get(MAX_CREDITS_PER_SEMESTER) : DEFAULT_MAX_CREDITS;
+        double[] load = new double[SLOTS];
+
+        // 1. 들은 과목·듣는 중인 과목
+        Set<String> taken = new HashSet<>();
+        List<CourseCompletion> history = new ArrayList<>(CreditAnalyzer.latestCompleted(completions));
+        history.removeIf(c -> isFail(c.getGradeValue()));
+        completions.stream().filter(c -> c.getCompletionStatus() == CompletionStatus.IN_PROGRESS)
+                .forEach(history::add);
+        history.sort(Comparator.comparing(CourseCompletion::getAcademicYear)
+                .thenComparing(CourseCompletion::getSemester).thenComparing(c -> c.getId() == null ? 0 : c.getId()));
+        boolean currentHasRecords = false;
+        for (CourseCompletion c : history) {
+            taken.add(c.getMatchCode());
+            int year = Math.min(4, c.getAcademicYear() - admissionYear + 1);
+            if (year < 1) {
+                continue;
+            }
+            if (c.getAcademicYear() == current.year() && c.getSemester() == current.semester()) {
+                currentHasRecords = true;
+            }
+            double credits = CourseCompletionService.creditsOf(c, creditLookup);
+            load[slot(year, c.getSemester())] += credits;
+            BlockStatus status = c.getCompletionStatus() == CompletionStatus.IN_PROGRESS
+                    ? BlockStatus.IN_PROGRESS : BlockStatus.COMPLETED;
+            blocks.add(new PlannedBlock(year, c.getSemester(), BlockType.COURSE, c.getMatchCode(), c.getId(),
+                    c.getCourseNameSnapshot(), credits, status, null, null));
+        }
+        if (!fillFuture) {
+            return new Plan(blocks, warnings);
+        }
+
+        // 2. 앞으로 채울 첫 칸
+        Term startTerm = currentHasRecords ? current.next() : current;
+        int start = slot(startTerm.year() - admissionYear + 1, startTerm.semester());
+        if (start >= SLOTS) {
+            warnings.add("4학년 2학기가 지나서 앞으로 채울 학기가 없어요");
+            return new Plan(blocks, warnings);
+        }
+        final int firstSlot = Math.max(0, start);
+
+        // 3. 남은 전공 과목 고르기 (수강 중인 과목은 들은 것으로 보고 계산)
+        CreditAnalyzer.Result done = CreditAnalyzer.analyze(asIfCompleted(completions, creditLookup), tracks, rules,
+                creditLookup);
+        Set<String> chosen = new HashSet<>();
+        List<Candidate> core = new ArrayList<>();
+        List<Candidate> electives = new ArrayList<>();
+        double[] plannedCore = new double[tracks.size()];
+        // 3-1. 모든 트랙의 전필·(모자란) 전기를 먼저 고른다 (다른 트랙 전선으로 먼저 잡히지 않게)
+        for (int i = 0; i < tracks.size(); i++) {
+            double foundationGap = remainingOf(done.tracks().get(i), "전기");
+            for (CurriculumCourse cc : tracks.get(i).byCode().values()) {
+                String code = cc.getCourseCode();
+                if (taken.contains(code) || chosen.contains(code)) {
+                    continue;
+                }
+                boolean required = "전필".equals(cc.getCompletionCategory());
+                boolean foundation = "전기".equals(cc.getCompletionCategory()) && foundationGap > 0;
+                if (required || foundation) {
+                    core.add(new Candidate(tracks.get(i), cc));
+                    chosen.add(code);
+                    plannedCore[i] += cc.getCredits().doubleValue();
+                    if (foundation) {
+                        foundationGap -= cc.getCredits().doubleValue();
+                    }
+                }
+            }
+        }
+        // 3-2. 전선은 트랙 합계를 채울 만큼만
+        Double trackRequired = rules.get(TRACK_CREDITS);
+        for (int i = 0; i < tracks.size(); i++) {
+            TrackCurriculum t = tracks.get(i);
+            if (trackRequired == null) {
+                warnings.add(t.name() + " 이수학점 기준이 확인 전이라 전선은 넣지 않았어요");
+                continue;
+            }
+            double electiveNeed = trackRequired - done.tracks().get(i).earned() - plannedCore[i];
+            List<CurriculumCourse> options = t.byCode().values().stream()
+                    .filter(cc -> "전선".equals(cc.getCompletionCategory()))
+                    .filter(cc -> !taken.contains(cc.getCourseCode()) && !chosen.contains(cc.getCourseCode()))
+                    .sorted(Comparator.comparingInt((CurriculumCourse cc) -> recommendedSlot(cc) < firstSlot ? 1 : 0)
+                            .thenComparingInt(InitialRoadmapPlanner::recommendedSlot))
+                    .toList();
+            for (CurriculumCourse cc : options) {
+                if (electiveNeed <= 0) {
+                    break;
+                }
+                electives.add(new Candidate(t, cc));
+                chosen.add(cc.getCourseCode());
+                electiveNeed -= cc.getCredits().doubleValue();
+            }
+            if (electiveNeed > 0) {
+                warnings.add(t.name() + " 교육과정 과목만으로는 " + (int) electiveNeed + "학점이 모자라요");
+            }
+        }
+
+        // 4. 칸에 넣기: 필수(전기·전필) 먼저, 권장 학기 순
+        Comparator<Candidate> byRecommended = Comparator.comparingInt(c -> recommendedSlot(c.course()));
+        List<Candidate> ordered = new ArrayList<>(core.stream().sorted(byRecommended).toList());
+        ordered.addAll(electives.stream().sorted(byRecommended).toList());
+        int overflow = 0;
+        for (Candidate c : ordered) {
+            CurriculumCourse cc = c.course();
+            double credits = cc.getCredits().doubleValue();
+            int wanted = recommendedSlot(cc);
+            int preferred = Math.max(firstSlot, wanted);
+            int slot = findSlot(load, preferred, cc.getRecommendedSemester(), credits, maxCredits);
+            String reason = c.track().name() + " " + cc.getCompletionCategory() + " · 권장 "
+                    + cc.getRecommendedYear() + "학년 " + cc.getRecommendedSemester() + "학기";
+            String note = null;
+            if (slot < 0) {
+                slot = SLOTS - 1;
+                overflow++;
+                note = "학기 학점 한도를 넘어요. 다른 학기로 옮겨 주세요";
+            } else if (slot != wanted) {
+                note = wanted < firstSlot ? "권장 학기가 지나서 가장 가까운 학기로 옮겼어요"
+                        : "권장 학기 학점이 꽉 차서 옮겼어요";
+            }
+            load[slot] += credits;
+            blocks.add(new PlannedBlock(year(slot), semester(slot), BlockType.COURSE, cc.getCourseCode(), null,
+                    cc.getReportedCourseName(), credits, BlockStatus.PLANNED, reason, note));
+        }
+        if (overflow > 0) {
+            warnings.add(overflow + "과목은 학기 학점 한도 때문에 4학년 2학기에 몰아 넣었어요. 직접 옮겨 주세요");
+        }
+
+        // 5. 교양·자유 선택 빈칸
+        double plannedMajor = ordered.stream().mapToDouble(c -> c.course().getCredits().doubleValue()).sum();
+        double generalGap = gap(rules.get(GENERAL_CREDITS), done.generalCredits());
+        double totalGap = gap(rules.get(TOTAL_CREDITS), done.earnedCredits() + plannedMajor + Math.max(0, generalGap));
+        int generalBlocks = (int) Math.ceil(generalGap / EMPTY_BLOCK_CREDITS);
+        int freeBlocks = (int) Math.ceil(totalGap / EMPTY_BLOCK_CREDITS);
+        int unplaced = fillEmpty(blocks, load, firstSlot, maxCredits, generalBlocks, "교양 선택",
+                "교양 " + (int) generalGap + "학점 더 필요");
+        unplaced += fillEmpty(blocks, load, firstSlot, maxCredits, freeBlocks, "자유 선택",
+                "졸업학점까지 " + (int) totalGap + "학점 더 필요 (교양·전공 아무거나)");
+        if (unplaced > 0) {
+            warnings.add("학기당 " + (int) maxCredits + "학점 한도로는 졸업학점까지 " + (int) (unplaced * EMPTY_BLOCK_CREDITS)
+                    + "학점이 모자라요. 계절학기나 학점 한도를 늘리는 방법을 확인해 보세요");
+        }
+        return new Plan(blocks, warnings);
+    }
+
+    private record Candidate(TrackCurriculum track, CurriculumCourse course) {
+    }
+
+    /** 같은 학기(1·2) 칸 중 preferred 이후 → 아무 칸 preferred 이후 → 없으면 -1 */
+    private static int findSlot(double[] load, int preferred, int semester, double credits, double max) {
+        for (int s = preferred; s < SLOTS; s++) {
+            if (semester(s) == semester && load[s] + credits <= max) {
+                return s;
+            }
+        }
+        for (int s = preferred; s < SLOTS; s++) {
+            if (load[s] + credits <= max) {
+                return s;
+            }
+        }
+        return -1;
+    }
+
+    /** 빈칸을 앞 학기부터 한 칸씩 돌아가며 넣는다. 못 넣은 개수를 돌려준다 */
+    private static int fillEmpty(List<PlannedBlock> blocks, double[] load, int start, double max, int count,
+                                 String title, String reason) {
+        int placed = 0;
+        while (placed < count) {
+            int best = -1;
+            for (int s = start; s < SLOTS; s++) {
+                if (load[s] + EMPTY_BLOCK_CREDITS <= max && (best < 0 || load[s] < load[best])) {
+                    best = s;
+                }
+            }
+            if (best < 0) {
+                break;
+            }
+            load[best] += EMPTY_BLOCK_CREDITS;
+            blocks.add(new PlannedBlock(year(best), semester(best), BlockType.EMPTY, null, null, title,
+                    EMPTY_BLOCK_CREDITS, BlockStatus.PLANNED, reason, "과목을 골라 채우세요"));
+            placed++;
+        }
+        return count - placed;
+    }
+
+    private static List<CourseCompletion> asIfCompleted(List<CourseCompletion> completions,
+                                                        Map<String, Double> creditLookup) {
+        List<CourseCompletion> result = new ArrayList<>();
+        for (CourseCompletion c : completions) {
+            if (c.getCompletionStatus() != CompletionStatus.IN_PROGRESS) {
+                result.add(c);
+                continue;
+            }
+            result.add(CourseCompletion.builder().userId(c.getUserId()).courseCode(c.getCourseCode())
+                    .reportedCourseCode(c.getReportedCourseCode()).courseNameSnapshot(c.getCourseNameSnapshot())
+                    .academicYear(c.getAcademicYear()).semester(c.getSemester())
+                    .completionCategory(c.getCompletionCategory())
+                    .earnedCredits(BigDecimal.valueOf(CourseCompletionService.creditsOf(c, creditLookup)))
+                    .completionStatus(CompletionStatus.COMPLETED).attemptNo(c.getAttemptNo())
+                    .createdAt(c.getCreatedAt()).build());
+        }
+        return result;
+    }
+
+    private static double remainingOf(CreditAnalyzer.TrackProgress p, String category) {
+        return p.details().stream().filter(b -> b.category().equals(category)).findFirst()
+                .map(b -> b.remaining() == null ? 0.0 : b.remaining()).orElse(0.0);
+    }
+
+    private static boolean isFail(String grade) {
+        return "F".equalsIgnoreCase(grade) || "NP".equalsIgnoreCase(grade);
+    }
+
+    private static double gap(Double required, double have) {
+        return required == null ? 0 : Math.max(0, required - have);
+    }
+
+    static int recommendedSlot(CurriculumCourse cc) {
+        return slot(cc.getRecommendedYear(), cc.getRecommendedSemester());
+    }
+
+    static int slot(int year, int semester) {
+        return (year - 1) * 2 + (semester - 1);
+    }
+
+    static int year(int slot) {
+        return slot / 2 + 1;
+    }
+
+    static int semester(int slot) {
+        return slot % 2 + 1;
+    }
+}

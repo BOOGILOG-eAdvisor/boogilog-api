@@ -46,8 +46,12 @@ public final class Fixtures {
     }
 
     public static CourseCompletion inProgress(String code, String category) {
+        return inProgress(code, category, 2026, 2);
+    }
+
+    public static CourseCompletion inProgress(String code, String category, int year, int semester) {
         return CourseCompletion.builder().userId(1L).courseCode(code).reportedCourseCode(code)
-                .courseNameSnapshot(code).academicYear(2026).semester(2).completionCategory(category)
+                .courseNameSnapshot(code).academicYear(year).semester(semester).completionCategory(category)
                 .completionStatus(CompletionStatus.IN_PROGRESS).createdAt(LocalDateTime.now()).build();
     }
 

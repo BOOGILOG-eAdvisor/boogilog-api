@@ -9,9 +9,6 @@ import com.boogilog.api.roadmap.completion.GradePoint;
 import com.boogilog.api.roadmap.completion.ProgramCompletionRepository;
 import com.boogilog.api.roadmap.graduation.dto.AcademicSummaryResponse;
 import com.boogilog.api.roadmap.graduation.dto.AcademicSummaryResponse.CreditCategory;
-import com.boogilog.api.roadmap.school.AcademicUnit;
-import com.boogilog.api.roadmap.school.AcademicUnitRepository;
-import com.boogilog.api.roadmap.school.CurriculumCourseRepository;
 import com.boogilog.api.roadmap.school.GraduationRequirement;
 import com.boogilog.api.roadmap.school.GraduationRequirementRepository;
 import com.boogilog.api.roadmap.student.StudentProfile;
@@ -33,8 +30,7 @@ public class AcademicSummaryService {
 
     private final StudentProfileRepository profileRepository;
     private final StudentTrackRepository trackRepository;
-    private final AcademicUnitRepository unitRepository;
-    private final CurriculumCourseRepository curriculumRepository;
+    private final TrackCurriculumLoader trackLoader;
     private final GraduationRequirementRepository requirementRepository;
     private final CourseCompletionRepository completionRepository;
     private final ProgramCompletionRepository programRepository;
@@ -48,16 +44,12 @@ public class AcademicSummaryService {
         List<StudentTrack> myTracks = trackRepository.findByUserIdOrderByTrackSlot(userId);
         List<String> notes = new ArrayList<>();
 
-        List<TrackCurriculum> tracks = new ArrayList<>();
-        for (StudentTrack st : myTracks) {
-            String unitId = st.getAcademicUnitId();
-            String name = unitRepository.findById(unitId).map(AcademicUnit::getDisplayName).orElse(unitId);
-            var courses = curriculumRepository
-                    .findByAcademicUnitIdOrderByRecommendedYearAscRecommendedSemesterAscSourceRowAsc(unitId);
-            if (courses.isEmpty()) {
-                notes.add(name + " 교육과정 데이터가 아직 없어 이 트랙 과목은 '미분류 전공'으로 셌어요");
+        List<TrackCurriculum> tracks = trackLoader.load(
+                myTracks.stream().map(StudentTrack::getAcademicUnitId).toList());
+        for (TrackCurriculum t : tracks) {
+            if (t.byCode().isEmpty()) {
+                notes.add(t.name() + " 교육과정 데이터가 아직 없어 이 트랙 과목은 '미분류 전공'으로 셌어요");
             }
-            tracks.add(TrackCurriculum.of(unitId, name, courses));
         }
         if (tracks.isEmpty()) {
             notes.add("1·2트랙을 아직 고르지 않아 전공 학점을 트랙별로 나누지 못했어요");

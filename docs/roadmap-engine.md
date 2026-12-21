@@ -12,6 +12,10 @@
 | DELETE | /me/course-completions/{id} | 이수 과목 삭제 (내 것만) |
 | GET | /me/academic-summary | 학업 현황: 취득·남은 학점, 트랙별 전기·전필·전선, 전필 미이수, 비교과 포인트 |
 | POST | /recommendations/tracks | 트랙 추천: 성적 기반 + 진로 기반 + 1·2트랙 조합 |
+| GET / POST | /me/roadmaps | 내 로드맵 목록 / 만들기 (`mode`: RECOMMENDED 자동 채움(기본) · EMPTY 들은 과목만) |
+| GET / PATCH / DELETE | /roadmaps/{roadmapId} | 로드맵 상세(학기별 블록) / 이름·대표·졸업 후 계획 수정 / 삭제 |
+| POST | /roadmaps/{roadmapId}/blocks | 블록 추가 (COURSE·EXTRACURRICULAR·ACADEMIC_SYSTEM·EMPTY), 그 학기 맨 뒤 |
+| PATCH / DELETE | /roadmap-blocks/{blockId} | 블록 옮기기(학년·학기·순서), 상태·메모 수정, 삭제 |
 
 `X-User-Id` 헤더로 "나"를 받는다 (로그인 붙기 전까지). 트랙 추천은 헤더 없이도 됨(온보딩용, 요청에 `grades`를 넣음).
 
@@ -43,6 +47,16 @@
 
 **조합**: 잘하는 1등 ≠ 되고 싶은 1등이면 `COMBINE`(되고 싶은 = 1트랙, 잘하는 = 2트랙). 같으면 `SAME`(2트랙은 두 점수 평균이 높은 다른 트랙). 한쪽만 있으면 `CAREER_ONLY`/`GRADES_ONLY`.
 
+## 초기 로드맵 자동 배치 (`InitialRoadmapPlanner`)
+
+1. 들은 과목(COMPLETED)·듣는 중인 과목(IN_PROGRESS)을 들은 학기 칸에 놓는다. 학년 = 들은 연도 − 입학연도 + 1
+2. 앞으로 채울 칸은 이번 학기부터. 이번 학기에 이미 기록이 있으면 다음 학기부터
+3. 고르는 과목: 두 트랙의 안 들은 **전필 전부** + 모자랄 때만 **전기** → 트랙 합계 39학점을 채울 만큼만 **전선** (권장 학기가 안 지난 과목 먼저). 두 트랙에 다 있는 과목은 한 번만
+4. 넣는 칸: 권장 학기 → 지났으면 같은 1·2학기 중 가장 가까운 칸 → 학기당 18학점이 차면 다음 같은 학기 → 아무 칸 → 그래도 없으면 4-2에 넣고 경고
+5. 교양이 모자라면 "교양 선택", 130학점까지 모자라면 "자유 선택" 빈칸(3학점)을 덜 찬 학기부터
+6. 블록의 이수구분은 내 트랙 교육과정 기준. 트랙마다 다르면 전필 > 전기 > 전선
+7. 첫 로드맵은 자동으로 대표. 대표는 한 사람당 하나 (다른 걸 대표로 하면 기존 대표가 풀림)
+
 ## 시드 데이터
 
 `src/main/resources/data.sql`은 `tools/seed/extract_school_seed.py`로 만든다 (H2에서만 자동 실행).
@@ -52,7 +66,7 @@ python3 tools/seed/extract_school_seed.py ../boogilog-data > src/main/resources/
 ```
 
 - 학과·트랙 65개 전체, 교육과정은 웹공학(T038)·빅데이터(T036)·게임그래픽디자인(T030)만
-- 졸업요건 10개: 공식 홈페이지 본문 확인된 기본 규칙 9개는 VERIFIED, 24학번 교필 13학점은 PENDING
+- 졸업요건 11개: 기본 규칙 9개 + 학기당 최대 18학점(R010)은 VERIFIED, 24학번 교필 13학점은 PENDING
 - 시연용 가상 학생 1·2·7번의 학적·트랙·이수 내역
 
 ## 아직 안 한 것
@@ -60,3 +74,5 @@ python3 tools/seed/extract_school_seed.py ../boogilog-data > src/main/resources/
 - `seniors`(선배 추천)는 빈 배열. 이슈 #3에서 공개 설정과 같이 채움
 - 트랙 1개(심화전공 78학점)·융합전공Ⅱ 규칙은 시드에 없어서 트랙 1개 학생은 트랙별 필요학점이 `null`
 - `/courses`, `/programs`, `/me/program-completions` 는 다음 작업
+- 로드맵 검사(`/roadmaps/{id}/check`: 선수과목·개설학기·학점 한도 경고)는 #1 다음 작업
+- 선배 추천 많은 수업 가중치(#2 3주차)는 선배 데이터 붙일 때

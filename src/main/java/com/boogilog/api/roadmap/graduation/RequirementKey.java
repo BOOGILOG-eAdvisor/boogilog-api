@@ -12,6 +12,7 @@ public final class RequirementKey {
     public static final String TRACK_ELECTIVE_CREDITS = "TRACK_ELECTIVE_CREDITS";
     public static final String EXTRA_POINTS = "EXTRA_POINTS";
     public static final String EXTRA_POINTS_PER_SEMESTER = "EXTRA_POINTS_PER_SEMESTER";
+    public static final String MAX_CREDITS_PER_SEMESTER = "MAX_CREDITS_PER_SEMESTER";
 
     /** 융합전공Ⅰ = 1·2트랙 각각 39학점 */
     public static final String DOUBLE_TRACK = "융합전공Ⅰ";
