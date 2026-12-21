@@ -1,0 +1,14 @@
+spring:
+  application:
+    name: api
+  datasource:
+    url: jdbc:h2:mem:boogilog
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: create
+    show-sql: true
+  h2:
+    console:
+      enabled: true
