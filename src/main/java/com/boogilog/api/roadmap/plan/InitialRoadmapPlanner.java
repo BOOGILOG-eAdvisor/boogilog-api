@@ -6,11 +6,11 @@ import com.boogilog.api.roadmap.completion.CompletionStatus;
 import com.boogilog.api.roadmap.completion.CourseCompletion;
 import com.boogilog.api.roadmap.completion.CourseCompletionService;
 import com.boogilog.api.roadmap.graduation.CreditAnalyzer;
+import com.boogilog.api.roadmap.graduation.GraduationGapChecker;
 import com.boogilog.api.roadmap.graduation.GraduationRuleSet;
 import com.boogilog.api.roadmap.graduation.Term;
 import com.boogilog.api.roadmap.graduation.TrackCurriculum;
 import com.boogilog.api.roadmap.school.CurriculumCourse;
-import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -31,8 +31,8 @@ import java.util.Set;
  *    전선은 권장 학기가 아직 안 지난 과목을 먼저 고른다.
  * 4. 과목을 권장 학기 칸에 넣는다. 권장 학기가 지났으면 같은 학기(1학기/2학기) 중 가장 가까운 앞으로의 칸에,
  *    칸이 학기당 최대 학점(18)을 넘으면 다음 같은 학기 칸으로 민다. 그래도 없으면 아무 빈 칸, 끝까지 없으면 4-2에 넣고 경고.
- *    학기당 최대 학점은 기본 18. 단, 채우기 시작하는 첫 학기는 직전 학기 평점이 4.0 이상이면 21
- *    (그 뒤 학기는 아직 성적을 모르니 18).
+ *    학기당 최대 학점은 학생이 고른 학점(드롭다운)과 학교 한도(18) 중 작은 값.
+ *    단, 채우기 시작하는 첫 학기는 직전 학기 평점이 4.0 이상이면 21까지 (그 뒤 학기는 아직 성적을 모르니 18).
  * 5. 교양이 모자라면 "교양 선택" 빈칸(3학점), 졸업학점(130)까지 모자라면 "자유 선택" 빈칸을 앞 학기부터 채운다.
  */
 public final class InitialRoadmapPlanner {
@@ -54,6 +54,13 @@ public final class InitialRoadmapPlanner {
     public static Plan plan(int admissionYear, Term current, List<TrackCurriculum> tracks,
                             List<CourseCompletion> completions, GraduationRuleSet rules,
                             Map<String, Double> creditLookup, boolean fillFuture) {
+        return plan(admissionYear, current, tracks, completions, rules, creditLookup, fillFuture, null);
+    }
+
+    /** wantedCredits: 학생이 고른 "한 학기에 듣고 싶은 학점" (null 이면 학교 한도까지) */
+    public static Plan plan(int admissionYear, Term current, List<TrackCurriculum> tracks,
+                            List<CourseCompletion> completions, GraduationRuleSet rules,
+                            Map<String, Double> creditLookup, boolean fillFuture, Integer wantedCredits) {
         List<PlannedBlock> blocks = new ArrayList<>();
         List<String> warnings = new ArrayList<>();
         double maxCredits = rules.get(MAX_CREDITS_PER_SEMESTER) != null
@@ -98,20 +105,30 @@ public final class InitialRoadmapPlanner {
         }
         final int firstSlot = Math.max(0, start);
 
-        // 학기별 최대 학점: 첫 학기만 직전 학기 성적우수면 늘려 준다
+        // 학기별 최대 학점: 학교 한도(18) 안에서 학생이 고른 학점. 첫 학기만 직전 학기 성적우수면 21까지
         double[] cap = new double[SLOTS];
-        java.util.Arrays.fill(cap, maxCredits);
         Double honorGpa = rules.get(HONOR_GPA_THRESHOLD);
         Double honorMax = rules.get(HONOR_MAX_CREDITS_PER_SEMESTER);
         Double prevGpa = termGpa(completions, startTerm.previous());
-        if (honorGpa != null && honorMax != null && prevGpa != null && prevGpa >= honorGpa) {
-            cap[firstSlot] = honorMax;
+        boolean honor = honorGpa != null && honorMax != null && prevGpa != null && prevGpa >= honorGpa;
+        double wantedMax = wantedCredits == null ? maxCredits : wantedCredits;
+        java.util.Arrays.fill(cap, Math.min(wantedMax, maxCredits));
+        cap[firstSlot] = Math.min(wantedCredits == null ? (honor ? honorMax : maxCredits) : wantedMax,
+                honor ? honorMax : maxCredits);
+        if (honor && cap[firstSlot] > maxCredits) {
             warnings.add("직전 학기 평점 " + prevGpa + " (" + honorGpa + " 이상)이라 " + year(firstSlot) + "학년 "
-                    + semester(firstSlot) + "학기는 " + honorMax.intValue() + "학점까지 넣었어요");
+                    + semester(firstSlot) + "학기는 " + (int) cap[firstSlot] + "학점까지 넣었어요");
+        }
+        if (wantedCredits != null && wantedCredits > maxCredits) {
+            warnings.add(honor
+                    ? "학기당 " + (int) maxCredits + "학점을 넘는 건 직전 학기 성적으로 확인되는 첫 학기만 가능해서, 그 뒤 학기는 "
+                            + (int) maxCredits + "학점으로 계획했어요"
+                    : wantedCredits + "학점은 직전 학기 평점 " + (honorGpa == null ? "" : honorGpa + " ")
+                            + "이상일 때만 들을 수 있어서 " + (int) maxCredits + "학점으로 계획했어요");
         }
 
         // 3. 남은 전공 과목 고르기 (수강 중인 과목은 들은 것으로 보고 계산)
-        CreditAnalyzer.Result done = CreditAnalyzer.analyze(asIfCompleted(completions, creditLookup), tracks, rules,
+        CreditAnalyzer.Result done = CreditAnalyzer.analyze(GraduationGapChecker.assumeCompleted(completions, List.of(), creditLookup), tracks, rules,
                 creditLookup);
         Set<String> chosen = new HashSet<>();
         List<Candidate> core = new ArrayList<>();
@@ -201,14 +218,11 @@ public final class InitialRoadmapPlanner {
         double totalGap = gap(rules.get(TOTAL_CREDITS), done.earnedCredits() + plannedMajor + Math.max(0, generalGap));
         int generalBlocks = (int) Math.ceil(generalGap / EMPTY_BLOCK_CREDITS);
         int freeBlocks = (int) Math.ceil(totalGap / EMPTY_BLOCK_CREDITS);
-        int unplaced = fillEmpty(blocks, load, firstSlot, cap, generalBlocks, "교양 선택",
+        fillEmpty(blocks, load, firstSlot, cap, generalBlocks, "교양 선택",
                 "교양 " + (int) generalGap + "학점 더 필요");
-        unplaced += fillEmpty(blocks, load, firstSlot, cap, freeBlocks, "자유 선택",
+        fillEmpty(blocks, load, firstSlot, cap, freeBlocks, "자유 선택",
                 "졸업학점까지 " + (int) totalGap + "학점 더 필요 (교양·전공 아무거나)");
-        if (unplaced > 0) {
-            warnings.add("학기당 " + (int) maxCredits + "학점 한도로는 졸업학점까지 " + (int) (unplaced * EMPTY_BLOCK_CREDITS)
-                    + "학점이 모자라요. 계절학기나 학점 한도를 늘리는 방법을 확인해 보세요");
-        }
+        // 못 넣은 빈칸은 졸업요건 부족(shortfalls)으로 따로 알려 준다
         return new Plan(blocks, warnings);
     }
 
@@ -250,25 +264,6 @@ public final class InitialRoadmapPlanner {
             placed++;
         }
         return count - placed;
-    }
-
-    private static List<CourseCompletion> asIfCompleted(List<CourseCompletion> completions,
-                                                        Map<String, Double> creditLookup) {
-        List<CourseCompletion> result = new ArrayList<>();
-        for (CourseCompletion c : completions) {
-            if (c.getCompletionStatus() != CompletionStatus.IN_PROGRESS) {
-                result.add(c);
-                continue;
-            }
-            result.add(CourseCompletion.builder().userId(c.getUserId()).courseCode(c.getCourseCode())
-                    .reportedCourseCode(c.getReportedCourseCode()).courseNameSnapshot(c.getCourseNameSnapshot())
-                    .academicYear(c.getAcademicYear()).semester(c.getSemester())
-                    .completionCategory(c.getCompletionCategory())
-                    .earnedCredits(BigDecimal.valueOf(CourseCompletionService.creditsOf(c, creditLookup)))
-                    .completionStatus(CompletionStatus.COMPLETED).attemptNo(c.getAttemptNo())
-                    .createdAt(c.getCreatedAt()).build());
-        }
-        return result;
     }
 
     /** 그 학기에 성적이 나온 과목들의 평점 (없으면 null) */

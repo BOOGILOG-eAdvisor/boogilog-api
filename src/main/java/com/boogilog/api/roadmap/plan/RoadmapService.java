@@ -4,6 +4,8 @@ import com.boogilog.api.common.ApiException;
 import com.boogilog.api.roadmap.completion.CourseCompletion;
 import com.boogilog.api.roadmap.completion.CourseCompletionRepository;
 import com.boogilog.api.roadmap.completion.CourseCompletionService;
+import com.boogilog.api.roadmap.graduation.CreditAnalyzer;
+import com.boogilog.api.roadmap.graduation.GraduationGapChecker;
 import com.boogilog.api.roadmap.graduation.GraduationRuleSet;
 import com.boogilog.api.roadmap.graduation.RequirementKey;
 import com.boogilog.api.roadmap.graduation.Term;
@@ -87,7 +89,7 @@ public class RoadmapService {
 
         Plan plan = InitialRoadmapPlanner.plan(profile.getAdmissionYear(), Term.of(LocalDate.now(clock)), tracks,
                 completionRepository.findByUserIdOrderByAcademicYearAscSemesterAscIdAsc(userId), rules,
-                completionService.curriculumCredits(), recommended);
+                completionService.curriculumCredits(), recommended, req.creditsPerSemester());
 
         LocalDateTime now = LocalDateTime.now(clock);
         boolean first = roadmapRepository.findByUserIdOrderByIdAsc(userId).isEmpty();
@@ -322,12 +324,44 @@ public class RoadmapService {
             credits.merge(key, b.credits(), Double::sum);
         }
         List<RoadmapResponse.Semester> semesters = new ArrayList<>();
+        List<GraduationGapChecker.Shortfall> shortfalls = shortfalls(r, trackIds);
         bySemester.forEach((key, blocks) -> {
             String[] ys = key.split("-");
             semesters.add(new RoadmapResponse.Semester(Integer.parseInt(ys[0]), Integer.parseInt(ys[1]),
                     credits.get(key), blocks));
         });
         return new RoadmapResponse(r.getId(), r.getUserId(), r.getTitle(), r.isPrimary(), r.getPostgradPlan(),
-                semesters, warnings.stream().filter(Objects::nonNull).toList());
+                semesters, warnings.stream().filter(Objects::nonNull).toList(), shortfalls);
+    }
+
+    /** 들은 과목 + 듣는 중 + 이 로드맵에 계획한 과목을 다 들으면 졸업요건에서 뭐가 모자라나 */
+    private List<GraduationGapChecker.Shortfall> shortfalls(Roadmap r, List<String> trackIds) {
+        StudentProfile profile = profileRepository.findById(r.getUserId()).orElse(null);
+        if (profile == null) {
+            return List.of();
+        }
+        List<TrackCurriculum> tracks = trackLoader.load(trackIds);
+        GraduationRuleSet rules = GraduationRuleSet.from(requirementRepository.findAll(), profile.getAdmissionYear(),
+                profile.getAdmissionUnitId(), tracks.size() >= 2 ? RequirementKey.DOUBLE_TRACK : null);
+        List<GraduationGapChecker.PlannedCourse> planned = new ArrayList<>();
+        double extraGeneral = 0;
+        double extraFree = 0;
+        for (RoadmapBlock b : blocksOf(r.getId())) {
+            if (b.getStatus() != BlockStatus.PLANNED) {
+                continue; // 들었거나 듣는 중인 과목은 이수 내역으로 센다
+            }
+            if (b.getBlockType() == BlockType.COURSE && b.getCourseCode() != null) {
+                planned.add(new GraduationGapChecker.PlannedCourse(b.getCourseCode(), b.getTitle(), b.credits()));
+            } else if (b.getBlockType() == BlockType.EMPTY && "교양 선택".equals(b.getTitle())) {
+                extraGeneral += b.credits();
+            } else if (b.getBlockType() == BlockType.EMPTY) {
+                extraFree += b.credits();
+            }
+        }
+        Map<String, Double> lookup = completionService.curriculumCredits();
+        var all = GraduationGapChecker.assumeCompleted(
+                completionRepository.findByUserIdOrderByAcademicYearAscSemesterAscIdAsc(r.getUserId()), planned, lookup);
+        return GraduationGapChecker.check(CreditAnalyzer.analyze(all, tracks, rules, lookup), extraGeneral, extraFree,
+                rules);
     }
 }

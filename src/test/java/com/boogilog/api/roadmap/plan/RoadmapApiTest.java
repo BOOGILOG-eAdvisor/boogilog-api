@@ -71,7 +71,37 @@ class RoadmapApiTest {
                 .andExpect(jsonPath("$.semesters[*].blocks[?(@.courseCode=='V022003')].category").value("전필"))
                 // 학기당 18학점 넘는 학기 없음
                 .andExpect(jsonPath("$.semesters[*].credits", everyItem(org.hamcrest.Matchers.lessThanOrEqualTo(18.0))))
-                .andExpect(jsonPath("$.warnings", hasSize(0)));
+                .andExpect(jsonPath("$.warnings", hasSize(0)))
+                .andExpect(jsonPath("$.shortfalls", hasSize(0)));   // 이대로 들으면 졸업요건 다 채움
+    }
+
+    @Test
+    @DisplayName("학기당 15학점만 듣겠다고 하면 15학점씩 채우고, 모자란 졸업학점을 알려 준다")
+    void creditsPerSemester() throws Exception {
+        create(1, "{\"title\": \"여유롭게\", \"creditsPerSemester\": 15}")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.semesters[4].credits").value(15.0))
+                .andExpect(jsonPath("$.semesters[7].credits").value(15.0))
+                .andExpect(jsonPath("$.shortfalls[0].message").value("졸업학점 7학점이 모자라요"));
+        // 성적우수가 아닌데 21학점을 고르면 18학점으로
+        create(1, "{\"title\": \"빡세게\", \"creditsPerSemester\": 21}")
+                .andExpect(jsonPath("$.semesters[4].credits").value(18.0))
+                .andExpect(jsonPath("$.warnings[0]").value("21학점은 직전 학기 평점 4.0 이상일 때만 들을 수 있어서 18학점으로 계획했어요"));
+        create(1, "{\"title\": \"x\", \"creditsPerSemester\": 30}").andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("전필 블록을 지우면 그 과목이 로드맵에 없다고 알려 준다")
+    void shortfallAfterDelete() throws Exception {
+        ResultActions created = create(1, "{\"title\": \"지워 보기\"}");
+        long roadmap = id(created, "$.id");
+        long block = id(created, "$.semesters[4].blocks[0].id"); // 3-1 웹서버프로그래밍
+        mvc.perform(delete("/roadmap-blocks/" + block).header("X-User-Id", 1)).andExpect(status().isNoContent());
+        mvc.perform(get("/roadmaps/" + roadmap).header("X-User-Id", 1))
+                .andExpect(jsonPath("$.shortfalls[?(@.area=='REQUIRED_COURSE')].target").value("V024004"))
+                .andExpect(jsonPath("$.shortfalls[?(@.area=='REQUIRED_COURSE')].message")
+                        .value("웹공학트랙 전필 과목 '웹서버프로그래밍' 이(가) 로드맵에 없어요"))
+                .andExpect(jsonPath("$.shortfalls[?(@.area=='TOTAL')].missing").value(1.0));
     }
 
     @Test
@@ -147,7 +177,9 @@ class RoadmapApiTest {
         create(7, "{\"title\": \"새내기\", \"track1Id\": \"T030\", \"track2Id\": \"T038\"}")
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.semesters[*].blocks[*].courseCode", hasItem("T027005")))
-                .andExpect(jsonPath("$.warnings[0]").exists()); // 1-2 가 6학점뿐이라 130학점까지 모자람 안내
+                // 1-2 가 6학점뿐이라 학기당 18학점으로는 130학점까지 4학점 모자람
+                .andExpect(jsonPath("$.shortfalls[0].area").value("TOTAL"))
+                .andExpect(jsonPath("$.shortfalls[0].message").value("졸업학점 4학점이 모자라요"));
         create(7, "{\"title\": \"x\", \"track1Id\": \"T038\", \"track2Id\": \"T038\"}")
                 .andExpect(status().isBadRequest());
         create(99, "{\"title\": \"x\"}").andExpect(status().isNotFound());
