@@ -17,6 +17,7 @@ import com.boogilog.api.roadmap.graduation.ExtracurricularCalculator;
 import com.boogilog.api.roadmap.graduation.GraduationRuleSet;
 import com.boogilog.api.roadmap.graduation.RequirementKey;
 import com.boogilog.api.roadmap.graduation.Term;
+import com.boogilog.api.roadmap.graduation.TrackCurriculumLoader;
 import com.boogilog.api.roadmap.plan.InitialRoadmapPlanner;
 import com.boogilog.api.roadmap.plan.Roadmap;
 import com.boogilog.api.roadmap.plan.RoadmapBlockRepository;
@@ -26,6 +27,7 @@ import com.boogilog.api.roadmap.school.GraduationRequirement;
 import com.boogilog.api.roadmap.school.GraduationRequirementRepository;
 import com.boogilog.api.roadmap.student.StudentProfile;
 import com.boogilog.api.roadmap.student.StudentProfileRepository;
+import com.boogilog.api.roadmap.student.StudentTrack;
 import com.boogilog.api.roadmap.student.StudentTrackRepository;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -42,6 +44,7 @@ public class RoadmapCheckService {
     private final RoadmapBlockRepository blockRepository;
     private final StudentProfileRepository profileRepository;
     private final StudentTrackRepository trackRepository;
+    private final TrackCurriculumLoader trackLoader;
     private final CourseCompletionRepository completionRepository;
     private final ProgramCompletionRepository programRepository;
     private final CourseRules courseRules;
@@ -60,8 +63,9 @@ public class RoadmapCheckService {
         Term first = InitialRoadmapPlanner.firstPlannableTerm(current, completions);
         int firstSlot = (first.year() - admissionYear) * 2 + (first.semester() - 1);
 
-        String completionType = trackRepository.findByUserIdOrderByTrackSlot(userId).size() >= 2
-                ? RequirementKey.DOUBLE_TRACK : null;
+        String completionType = trackLoader.completionType(
+                trackRepository.findByUserIdOrderByTrackSlot(userId).stream()
+                        .map(StudentTrack::getAcademicUnitId).toList());
         List<GraduationRequirement> requirements = requirementRepository.findAll();
         GraduationRuleSet rules = GraduationRuleSet.from(requirements, admissionYear, profile.getAdmissionUnitId(),
                 completionType);

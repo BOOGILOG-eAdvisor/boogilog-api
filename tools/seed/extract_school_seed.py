@@ -4,7 +4,10 @@ boogilog-data 의 원본 엑셀과 demo_seed SQL에서 로드맵 엔진 테스�
 사용법 (api 레포 루트에서):
     python3 tools/seed/extract_school_seed.py ../boogilog-data > src/main/resources/data.sql
 
-- 학과·트랙 65개 전체, 교육과정은 TRACKS 에 적은 트랙만 넣는다.
+- 학과·트랙 65개 전체, 교육과정은 엑셀에 과목이 옮겨진 20개 트랙·학과를 넣는다.
+- 과목코드가 없는 행(회색, 2026 개설 기록에서 못 찾은 과목)은 뺀다.
+- 개설 기록은 2026_학기비교의 O 표시에 과목 검수본을 반영한다. 분반이 확인된 학기는 넣고, "대응표에만 나옴"은 뺀다.
+  "못 찾음"은 자동 추출이 분반을 못 읽은 것이라(자료구조, 알고리즘 등도 해당) 미개설로 보지 않고 O 표시를 따른다.
 - 졸업요건(graduation_requirements)은 아래 REQUIREMENTS 에 손으로 옮겨 적은 값이다.
   공식 홈페이지 본문에서 확인된 기본 규칙만 VERIFIED, 나머지는 PENDING.
 - 사용자 표시용 시드는 1~16번 전체를 가져오고, 로드맵 관련 시드는 DEMO_USERS 로 제한한다.
@@ -15,8 +18,15 @@ from pathlib import Path
 
 import openpyxl
 
-TRACKS = ["T038", "T036", "T030"]  # 웹공학, 빅데이터, 게임그래픽디자인
-DEMO_USERS = {1, 2, 3, 6, 7, 13}  # 1·7 은 후배, 나머지는 위 트랙을 듣는 선배
+# '공식웹_교육과정' 시트에는 ID 가 없어서 이름으로 잇는다.
+# "디자인대학 UXUI 관련 트랙"은 출처 주소가 전트랙_공식링크의 UX/UI 디자인트랙과 같다 (Design/5175)
+WEB_SHEET_UNITS = {
+    "웹공학트랙": "T038",
+    "AI응용학과": "T047",
+    "융합보안학과": "T048",
+    "디자인대학 UXUI 관련 트랙": "T031",
+}
+DEMO_USERS = {1, 2, 3, 6, 7, 13}  # 1·7 은 후배, 나머지는 선배
 DISPLAY_USERS = set(range(1, 17))  # 미니홈피 소유자 이름 표시용 가상 계정
 DEMO_ROADMAPS = {2, 3, 6, 12}  # 선배들의 대표 로드맵 (Fork 원본). 1·7 은 시연 때 직접 만든다
 
@@ -29,6 +39,14 @@ REQUIREMENTS = [
     (None, 2017, None, "융합전공Ⅰ", "TRACK_FOUNDATION_CREDITS", ">=", 3, "CREDIT", "학사규칙10", 2, "VERIFIED", "전공기초 3"),
     (None, 2017, None, "융합전공Ⅰ", "TRACK_REQUIRED_CREDITS", ">=", 15, "CREDIT", "학사규칙10", 2, "VERIFIED", "전공필수 15"),
     (None, 2017, None, "융합전공Ⅰ", "TRACK_ELECTIVE_CREDITS", ">=", 21, "CREDIT", "학사규칙10", 2, "VERIFIED", "전공선택 21"),
+    (None, 2017, None, "심화전공", "TRACK_CREDITS", ">=", 78, "CREDIT", "학사규칙10", 6, "VERIFIED", "학과·전공 하나만 이수: 총 78 (R005)"),
+    (None, 2017, None, "심화전공", "TRACK_FOUNDATION_CREDITS", ">=", 3, "CREDIT", "학사규칙10", 6, "VERIFIED", "전공기초 3"),
+    (None, 2017, None, "심화전공", "TRACK_REQUIRED_CREDITS", ">=", 15, "CREDIT", "학사규칙10", 6, "VERIFIED", "전공필수 15"),
+    (None, 2017, None, "심화전공", "TRACK_ELECTIVE_CREDITS", ">=", 60, "CREDIT", "학사규칙10", 6, "VERIFIED", "전공선택 60"),
+    *[(unit, 2017, None, "심화전공", key, ">=", value, "CREDIT", "학사규칙10", 6, "VERIFIED", note)
+      for unit in ("T046", "T047", "T048")  # 창의융합대학 학과 (홈페이지 6218 전공 이수학점)
+      for key, value, note in (("TRACK_REQUIRED_CREDITS", 21, "창의융합대학 학과 전공필수 21"),
+                               ("TRACK_ELECTIVE_CREDITS", 54, "창의융합대학 학과 전공선택 54"))],
     (None, 2016, None, None, "EXTRA_POINTS", ">=", 800, "POINT", "학사규칙10", 10, "VERIFIED", "비교과 800P (R009)"),
     (None, 2016, None, None, "EXTRA_POINTS_PER_SEMESTER", "<=", 200, "POINT", None, None, "VERIFIED", "학기당 200P 인정, 초과분 200P 한도 이월 (공식웹_학사규칙)"),
     (None, 2016, None, None, "MAX_CREDITS_PER_SEMESTER", "<=", 18, "CREDIT", "학사규칙10", 11, "VERIFIED", "학기당 최대 18학점 (R010, 학사경고 예외는 미반영)"),
@@ -85,12 +103,23 @@ def main(data_repo):
            units)
 
     curriculum = []
+    skipped = []
+
+    def add(source_name, unit, year, semester, category, code, name, credits, url, status):
+        if not code:
+            skipped.append(f"{source_name} {name}")
+            return
+        if category == "전선(상호)":  # 다른 학과와 서로 인정하는 전선. 계산은 전선과 같다
+            category, status = "전선", f"{status}, 상호인정"
+        curriculum.append((source_name, unit, year, semester, category, code, name, credits, url, status))
+
     for r in list(wb["공식웹_교육과정"].iter_rows(values_only=True))[1:]:
-        if r[0] == "웹공학트랙" and "T038" in TRACKS:
-            curriculum.append(("웹공학트랙", "T038", r[1], r[2], r[3], r[4], r[5], r[6], r[9], r[10]))
+        if r[0]:
+            add(r[0], WEB_SHEET_UNITS[r[0]], r[1], r[2], r[3], r[4], r[5], r[6], r[9], r[10])
     for r in list(wb["공식웹_교육과정_추가"].iter_rows(values_only=True))[1:]:
-        if r[0] in TRACKS and r[0] != "T038":
-            curriculum.append((r[1], r[0], r[2], r[3], r[4], r[5], r[6], r[7], r[10], "2026 개설 " + str(r[8])))
+        if r[0]:
+            add(r[1], r[0], r[2], r[3], r[4], r[5], r[6], r[7], r[10], "2026 개설 " + str(r[8]))
+    print(f"교육과정 {len(curriculum)}행, 코드가 없어 뺀 과목 {len(skipped)}개: {', '.join(skipped)}", file=sys.stderr)
 
     catalog = {}
     for c in curriculum:
@@ -99,13 +128,15 @@ def main(data_repo):
            [(code, name, "verified") for code, name in sorted(catalog.items())])
 
     # 2026 실제 개설 기록 (2026_학기비교 시트의 O 표시). 미래 개설 보장 아님
+    observed = {r[0]: r for r in wb["2026_학기비교"].iter_rows(values_only=True)}
+    audits = [{r[0]: r for r in wb[f"2026-{semester}_과목_검수본"].iter_rows(values_only=True)} for semester in (1, 2)]
     offerings = []
-    for r in list(wb["2026_학기비교"].iter_rows(values_only=True))[1:]:
-        if r[0] in catalog:
-            if r[2] == "O":
-                offerings.append((r[0], 2026, 1))
-            if r[3] == "O":
-                offerings.append((r[0], 2026, 2))
+    for code in sorted(catalog):
+        for semester, audit in enumerate(audits, start=1):
+            _, _, _, verdict, section, *_ = audit.get(code, (None,) * 7)
+            marked = code in observed and observed[code][1 + semester] == "O"
+            if section == "있음" or (marked and verdict != "대응표에만 나옴"):
+                offerings.append((code, 2026, semester))
     insert("course_offerings", ["course_code", "academic_year", "semester"], offerings)
 
     insert("curriculum_courses",

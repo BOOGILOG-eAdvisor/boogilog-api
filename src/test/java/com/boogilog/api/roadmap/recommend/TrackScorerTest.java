@@ -41,12 +41,10 @@ class TrackScorerTest {
         List<Item> items = TrackScorer.byCareer("게임·그래픽", List.of("게임", "그림", "코딩"),
                 List.of("게임 그래픽 디자이너"), all, TrackProfile.DEFAULTS);
 
-        // 게임그래픽: 진로 2/2 → 40, 직업 1/1 → 30, 관심사 2/3 → 20 ⇒ 90
-        assertThat(items.get(0)).isEqualTo(new Item("T030", "게임그래픽디자인트랙", 90,
-                "관심사 게임·그림과 교육과정(게임그래픽기초) 일치, 희망 진로 게임·그래픽과 맞는 트랙"));
-        // 웹·빅데이터는 관심사 '코딩'만 맞음 → 1/3 × 30 = 10
-        assertThat(items).extracting(Item::unitId).containsExactly("T030", "T036", "T038");
-        assertThat(items.get(1).score()).isEqualTo(10);
+        // 게임그래픽: 진로 2/2 → 40, 직업 1/1 → 30, 관심사 1/3 → 10 ⇒ 80
+        assertThat(items.get(0)).isEqualTo(new Item("T030", "게임그래픽디자인트랙", 80,
+                "관심사 게임과 교육과정(게임그래픽기초) 일치, 희망 진로 게임·그래픽과 맞는 트랙"));
+        assertThat(items).extracting(Item::unitId).containsExactly("T030");
     }
 
     @Test
@@ -86,6 +84,17 @@ class TrackScorerTest {
         assertThat(c.type()).isEqualTo("SAME");
         assertThat(c.track1().unitId()).isEqualTo("T038");
         assertThat(c.track2().unitId()).isEqualTo("T036");
+    }
+
+    @Test
+    @DisplayName("성적 공동 1등 안에 되고싶은 트랙이 있으면 같은 트랙으로 본다")
+    void tiedGradesPreferWantedTrack() {
+        var c = TrackScorer.combine(
+                List.of(new Item("T035", "모바일소프트웨어트랙", 85, ""), new Item("T036", "빅데이터트랙", 85, "")),
+                List.of(new Item("T036", "빅데이터트랙", 100, "")));
+        assertThat(c.type()).isEqualTo("SAME");
+        assertThat(c.track1().unitId()).isEqualTo("T036");
+        assertThat(c.track2().unitId()).isEqualTo("T035");
     }
 
     @Test

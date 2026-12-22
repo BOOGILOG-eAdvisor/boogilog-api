@@ -25,8 +25,13 @@ public class AcademicUnit {
     private String reviewStatus;
     private Boolean selectionEligible;
 
+    /** 트랙이면 true, 학과·전공·학부면 false */
+    public boolean isTrack() {
+        return "트랙".equals(unitType);
+    }
+
     /** 화면에 보여줄 이름. 트랙은 "웹공학" → "웹공학트랙" */
     public String getDisplayName() {
-        return "트랙".equals(unitType) ? unitName + "트랙" : unitName;
+        return isTrack() ? unitName + "트랙" : unitName;
     }
 }

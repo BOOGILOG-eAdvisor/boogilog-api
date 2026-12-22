@@ -9,7 +9,6 @@ import com.boogilog.api.roadmap.fork.RoadmapForkRepository;
 import com.boogilog.api.roadmap.graduation.CreditAnalyzer;
 import com.boogilog.api.roadmap.graduation.GraduationGapChecker;
 import com.boogilog.api.roadmap.graduation.GraduationRuleSet;
-import com.boogilog.api.roadmap.graduation.RequirementKey;
 import com.boogilog.api.roadmap.graduation.Term;
 import com.boogilog.api.roadmap.graduation.TrackCurriculum;
 import com.boogilog.api.roadmap.graduation.TrackCurriculumLoader;
@@ -88,7 +87,7 @@ public class RoadmapService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "자동으로 채우려면 1트랙을 먼저 골라 주세요");
         }
         List<TrackCurriculum> tracks = trackLoader.load(trackIds);
-        String completionType = tracks.size() >= 2 ? RequirementKey.DOUBLE_TRACK : null;
+        String completionType = trackLoader.completionType(trackIds);
         GraduationRuleSet rules = GraduationRuleSet.from(requirementRepository.findAll(),
                 profile.getAdmissionYear(), profile.getAdmissionUnitId(), completionType);
 
@@ -380,7 +379,7 @@ public class RoadmapService {
         }
         List<TrackCurriculum> tracks = trackLoader.load(trackIds);
         GraduationRuleSet rules = GraduationRuleSet.from(requirementRepository.findAll(), profile.getAdmissionYear(),
-                profile.getAdmissionUnitId(), tracks.size() >= 2 ? RequirementKey.DOUBLE_TRACK : null);
+                profile.getAdmissionUnitId(), trackLoader.completionType(trackIds));
         List<GraduationGapChecker.PlannedCourse> planned = new ArrayList<>();
         double extraGeneral = 0;
         double extraFree = 0;
