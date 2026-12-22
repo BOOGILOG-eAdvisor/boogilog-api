@@ -16,6 +16,7 @@
 | GET / PATCH / DELETE | /roadmaps/{roadmapId} | 로드맵 상세(학기별 블록) / 이름·대표·졸업 후 계획 수정 / 삭제 |
 | POST | /roadmaps/{roadmapId}/blocks | 블록 추가 (COURSE·EXTRACURRICULAR·ACADEMIC_SYSTEM·EMPTY), 그 학기 맨 뒤 |
 | PATCH / DELETE | /roadmap-blocks/{blockId} | 블록 옮기기(학년·학기·순서), 상태·메모 수정, 삭제 |
+| GET | /roadmaps/{roadmapId}/check | 로드맵 검사: 개설 학기·학점 한도·선수과목·비교과·중복·졸업요건 경고 |
 
 `X-User-Id` 헤더로 "나"를 받는다 (로그인 붙기 전까지). 트랙 추천은 헤더 없이도 됨(온보딩용, 요청에 `grades`를 넣음).
 
@@ -73,6 +74,22 @@
 | TRACK | 웹공학트랙 3학점 더 들어야 해요 |
 | REQUIRED_COURSE | 웹공학트랙 전필 과목 '웹서버프로그래밍' 이(가) 로드맵에 없어요 |
 
+## 로드맵 검사 (`RoadmapChecker`, GET /roadmaps/{id}/check)
+
+등급은 ERROR(꼭 고쳐야 함) → WARNING(확인 필요) → INFO(참고) 순으로, 같은 등급은 학기 순으로 준다.
+
+| type | 등급 | 언제 | 예시 |
+| --- | --- | --- | --- |
+| CREDIT_LIMIT | ERROR | 앞으로의 학기가 한도(18, 성적우수 첫 학기 21)를 넘음 | 3학년 1학기가 21학점이에요. 한도 18학점을 넘어요 |
+| PREREQUISITE | ERROR | VERIFIED 선수과목을 앞 학기에 안 들었거나 계획에 없음 | '자료구조' 선수과목 '프로그래밍기초'이(가) 로드맵에 없어요 |
+| OFFERING | WARNING / INFO | 2026년에 다른 학기에만 열림 / 개설 기록 없음 | '웹서버프로그래밍' 2026년엔 1학기에만 열렸어요 |
+| EXTRA_POINTS | INFO / WARNING | 학기 200P 초과분 이월 / 이월 한도 200P도 넘어 버려짐 | 3학년 1학기 비교과 50P는 이월 한도(200P)도 넘어서 인정받지 못해요 |
+| DUPLICATE | WARNING | 이미 들은 과목을 또 계획 / 같은 과목 두 번 | '객체지향언어1' 이미 들은(듣는 중인) 과목이에요 |
+| GRADUATION | WARNING | 졸업요건 부족 (`shortfalls`와 같음) | 졸업학점 7학점이 모자라요 |
+
+- 개설 학기는 `course_offerings`의 가장 최근 해(2026) 기록. 미래 개설 보장이 아니라 경고로만 알림
+- 선수과목은 `course_prerequisites`에 VERIFIED 데이터가 들어와야 동작. **지금 시드에는 선수과목 데이터가 없음** (data 레포에 확인된 목록 필요)
+
 ## 시드 데이터
 
 `src/main/resources/data.sql`은 `tools/seed/extract_school_seed.py`로 만든다 (H2에서만 자동 실행).
@@ -82,6 +99,7 @@ python3 tools/seed/extract_school_seed.py ../boogilog-data > src/main/resources/
 ```
 
 - 학과·트랙 65개 전체, 교육과정은 웹공학(T038)·빅데이터(T036)·게임그래픽디자인(T030)만
+- 개설 기록: 위 교육과정 과목의 2026-1·2026-2 개설 여부 (`2026_학기비교` 시트)
 - 졸업요건 13개: 기본 규칙 9개 + 학기당 최대 18학점·성적우수(평점 4.0 이상 21학점)는 VERIFIED, 24학번 교필 13학점은 PENDING
 - 시연용 가상 학생 1·2·7번의 학적·트랙·이수 내역
 
@@ -90,5 +108,5 @@ python3 tools/seed/extract_school_seed.py ../boogilog-data > src/main/resources/
 - `seniors`(선배 추천)는 빈 배열. 이슈 #3에서 공개 설정과 같이 채움
 - 트랙 1개(심화전공 78학점)·융합전공Ⅱ 규칙은 시드에 없어서 트랙 1개 학생은 트랙별 필요학점이 `null`
 - `/courses`, `/programs`, `/me/program-completions` 는 다음 작업
-- 로드맵 검사(`/roadmaps/{id}/check`: 선수과목·개설학기·학점 한도 경고)는 #1 다음 작업
+- 선수과목 데이터(VERIFIED)는 data 레포에서 정리되면 시드에 추가
 - 선배 추천 많은 수업 가중치(#2 3주차)는 선배 데이터 붙일 때
