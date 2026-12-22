@@ -335,6 +335,15 @@ public class RoadmapService {
     }
 
     /** 들은 과목 + 듣는 중 + 이 로드맵에 계획한 과목을 다 들으면 졸업요건에서 뭐가 모자라나 */
+    public List<GraduationGapChecker.Shortfall> shortfalls(Roadmap r) {
+        return shortfalls(r, myTrackIds(r.getUserId()));
+    }
+
+    /** 내 로드맵인지 확인하고 돌려준다 (검사 API 등에서 사용) */
+    public Roadmap ownedRoadmap(Long userId, Long roadmapId) {
+        return owned(userId, roadmapId);
+    }
+
     private List<GraduationGapChecker.Shortfall> shortfalls(Roadmap r, List<String> trackIds) {
         StudentProfile profile = profileRepository.findById(r.getUserId()).orElse(null);
         if (profile == null) {

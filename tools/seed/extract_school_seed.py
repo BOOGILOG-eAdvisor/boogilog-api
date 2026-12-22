@@ -93,6 +93,16 @@ def main(data_repo):
     insert("course_catalog", ["course_code", "course_name", "name_status"],
            [(code, name, "verified") for code, name in sorted(catalog.items())])
 
+    # 2026 실제 개설 기록 (2026_학기비교 시트의 O 표시). 미래 개설 보장 아님
+    offerings = []
+    for r in list(wb["2026_학기비교"].iter_rows(values_only=True))[1:]:
+        if r[0] in catalog:
+            if r[2] == "O":
+                offerings.append((r[0], 2026, 1))
+            if r[3] == "O":
+                offerings.append((r[0], 2026, 2))
+    insert("course_offerings", ["course_code", "academic_year", "semester"], offerings)
+
     insert("curriculum_courses",
            ["source_row", "source_unit_name", "academic_unit_id", "recommended_year", "recommended_semester",
             "completion_category", "reported_course_code", "catalog_course_code", "reported_course_name",

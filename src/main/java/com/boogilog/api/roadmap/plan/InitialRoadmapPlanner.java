@@ -75,15 +75,11 @@ public final class InitialRoadmapPlanner {
                 .forEach(history::add);
         history.sort(Comparator.comparing(CourseCompletion::getAcademicYear)
                 .thenComparing(CourseCompletion::getSemester).thenComparing(c -> c.getId() == null ? 0 : c.getId()));
-        boolean currentHasRecords = false;
         for (CourseCompletion c : history) {
             taken.add(c.getMatchCode());
             int year = Math.min(4, c.getAcademicYear() - admissionYear + 1);
             if (year < 1) {
                 continue;
-            }
-            if (c.getAcademicYear() == current.year() && c.getSemester() == current.semester()) {
-                currentHasRecords = true;
             }
             double credits = CourseCompletionService.creditsOf(c, creditLookup);
             load[slot(year, c.getSemester())] += credits;
@@ -97,7 +93,7 @@ public final class InitialRoadmapPlanner {
         }
 
         // 2. 앞으로 채울 첫 칸
-        Term startTerm = currentHasRecords ? current.next() : current;
+        Term startTerm = firstPlannableTerm(current, history);
         int start = slot(startTerm.year() - admissionYear + 1, startTerm.semester());
         if (start >= SLOTS) {
             warnings.add("4학년 2학기가 지나서 앞으로 채울 학기가 없어요");
@@ -106,15 +102,10 @@ public final class InitialRoadmapPlanner {
         final int firstSlot = Math.max(0, start);
 
         // 학기별 최대 학점: 학교 한도(18) 안에서 학생이 고른 학점. 첫 학기만 직전 학기 성적우수면 21까지
-        double[] cap = new double[SLOTS];
+        double[] cap = semesterCaps(rules, completions, startTerm, firstSlot, wantedCredits);
         Double honorGpa = rules.get(HONOR_GPA_THRESHOLD);
-        Double honorMax = rules.get(HONOR_MAX_CREDITS_PER_SEMESTER);
         Double prevGpa = termGpa(completions, startTerm.previous());
-        boolean honor = honorGpa != null && honorMax != null && prevGpa != null && prevGpa >= honorGpa;
-        double wantedMax = wantedCredits == null ? maxCredits : wantedCredits;
-        java.util.Arrays.fill(cap, Math.min(wantedMax, maxCredits));
-        cap[firstSlot] = Math.min(wantedCredits == null ? (honor ? honorMax : maxCredits) : wantedMax,
-                honor ? honorMax : maxCredits);
+        boolean honor = isHonor(rules, completions, startTerm);
         if (honor && cap[firstSlot] > maxCredits) {
             warnings.add("직전 학기 평점 " + prevGpa + " (" + honorGpa + " 이상)이라 " + year(firstSlot) + "학년 "
                     + semester(firstSlot) + "학기는 " + (int) cap[firstSlot] + "학점까지 넣었어요");
@@ -264,6 +255,38 @@ public final class InitialRoadmapPlanner {
             placed++;
         }
         return count - placed;
+    }
+
+    /** 앞으로 계획할 첫 학기: 이번 학기에 이수 기록(들음·듣는 중)이 있으면 다음 학기, 없으면 이번 학기 */
+    public static Term firstPlannableTerm(Term current, List<CourseCompletion> completions) {
+        boolean hasRecords = completions.stream()
+                .filter(c -> c.getCompletionStatus() != CompletionStatus.FAILED)
+                .anyMatch(c -> c.getAcademicYear() == current.year() && c.getSemester() == current.semester());
+        return hasRecords ? current.next() : current;
+    }
+
+    /**
+     * 학기별 최대 학점 (8칸). 학생이 고른 학점과 학교 한도 중 작은 값.
+     * 첫 계획 학기만 직전 학기 평점이 기준 이상이면 성적우수 한도까지.
+     */
+    public static double[] semesterCaps(GraduationRuleSet rules, List<CourseCompletion> completions,
+                                        Term firstTerm, int firstSlot, Integer wantedCredits) {
+        double maxCredits = rules.get(MAX_CREDITS_PER_SEMESTER) != null
+                ? rules.get(MAX_CREDITS_PER_SEMESTER) : DEFAULT_MAX_CREDITS;
+        double[] cap = new double[SLOTS];
+        java.util.Arrays.fill(cap, Math.min(wantedCredits == null ? maxCredits : wantedCredits, maxCredits));
+        if (firstSlot >= 0 && firstSlot < SLOTS && isHonor(rules, completions, firstTerm)) {
+            double honorMax = rules.get(HONOR_MAX_CREDITS_PER_SEMESTER);
+            cap[firstSlot] = Math.min(wantedCredits == null ? honorMax : wantedCredits, honorMax);
+        }
+        return cap;
+    }
+
+    public static boolean isHonor(GraduationRuleSet rules, List<CourseCompletion> completions, Term firstTerm) {
+        Double honorGpa = rules.get(HONOR_GPA_THRESHOLD);
+        Double honorMax = rules.get(HONOR_MAX_CREDITS_PER_SEMESTER);
+        Double prevGpa = termGpa(completions, firstTerm.previous());
+        return honorGpa != null && honorMax != null && prevGpa != null && prevGpa >= honorGpa;
     }
 
     /** 그 학기에 성적이 나온 과목들의 평점 (없으면 null) */
