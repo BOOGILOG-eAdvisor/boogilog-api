@@ -21,12 +21,7 @@ import com.boogilog.api.roadmap.plan.InitialRoadmapPlanner;
 import com.boogilog.api.roadmap.plan.Roadmap;
 import com.boogilog.api.roadmap.plan.RoadmapBlockRepository;
 import com.boogilog.api.roadmap.plan.RoadmapService;
-import com.boogilog.api.roadmap.school.CourseCatalog;
-import com.boogilog.api.roadmap.school.CourseCatalogRepository;
-import com.boogilog.api.roadmap.school.CourseOffering;
-import com.boogilog.api.roadmap.school.CourseOfferingRepository;
-import com.boogilog.api.roadmap.school.CoursePrerequisite;
-import com.boogilog.api.roadmap.school.CoursePrerequisiteRepository;
+import com.boogilog.api.roadmap.school.CourseRules;
 import com.boogilog.api.roadmap.school.GraduationRequirement;
 import com.boogilog.api.roadmap.school.GraduationRequirementRepository;
 import com.boogilog.api.roadmap.student.StudentProfile;
@@ -34,13 +29,7 @@ import com.boogilog.api.roadmap.student.StudentProfileRepository;
 import com.boogilog.api.roadmap.student.StudentTrackRepository;
 import java.time.Clock;
 import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.TreeSet;
-import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -55,9 +44,7 @@ public class RoadmapCheckService {
     private final StudentTrackRepository trackRepository;
     private final CourseCompletionRepository completionRepository;
     private final ProgramCompletionRepository programRepository;
-    private final CourseCatalogRepository catalogRepository;
-    private final CourseOfferingRepository offeringRepository;
-    private final CoursePrerequisiteRepository prerequisiteRepository;
+    private final CourseRules courseRules;
     private final GraduationRequirementRepository requirementRepository;
     private final Clock clock;
 
@@ -93,27 +80,13 @@ public class RoadmapCheckService {
                 .map(c -> new Taken(c.getMatchCode(), new Term(c.getAcademicYear(), c.getSemester())))
                 .toList();
 
-        // 가장 최근 해의 개설 기록만 본다 (지금은 2026년)
-        List<CourseOffering> offerings = offeringRepository.findAll();
-        int latestYear = offerings.stream().mapToInt(CourseOffering::getAcademicYear).max().orElse(0);
-        Map<String, Set<Integer>> offered = offerings.stream()
-                .filter(o -> o.getAcademicYear() == latestYear)
-                .collect(Collectors.groupingBy(CourseOffering::getCourseCode,
-                        Collectors.mapping(CourseOffering::getSemester, Collectors.toCollection(TreeSet::new))));
-
-        Map<String, List<String>> prerequisites = new HashMap<>();
-        prerequisiteRepository.findByVerificationStatus(GraduationRequirement.VERIFIED).forEach(p ->
-                prerequisites.computeIfAbsent(p.getCourseCode(), k -> new ArrayList<>()).add(p.getPrerequisiteCode()));
-
-        List<CourseCatalog> catalog = catalogRepository.findAll();
-        Map<String, String> names = new HashMap<>();
-        catalog.forEach(c -> names.put(c.getCourseCode(), c.getCourseName()));
+        CourseRules.Rules courses = courseRules.load();
 
         ExtracurricularCalculator.Result points = ExtracurricularCalculator.calculate(
                 programRepository.findByUserId(userId), current, rules.get(EXTRA_POINTS_PER_SEMESTER));
 
-        List<Item> items = RoadmapChecker.check(new Input(admissionYear, first, blocks, taken, offered,
-                names.keySet(), prerequisites, names,
+        List<Item> items = RoadmapChecker.check(new Input(admissionYear, first, blocks, taken, courses.offered(),
+                courses.names().keySet(), courses.prerequisites(), courses.names(),
                 InitialRoadmapPlanner.semesterCaps(rules, completions, first, firstSlot, null),
                 points.carryOver(), rules.get(EXTRA_POINTS_PER_SEMESTER), roadmapService.shortfalls(roadmap)));
 

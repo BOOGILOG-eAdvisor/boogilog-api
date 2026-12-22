@@ -65,8 +65,12 @@ public final class GraduationGapChecker {
         return result;
     }
 
-    /** 로드맵에 계획한 과목 */
-    public record PlannedCourse(String courseCode, String title, double credits) {
+    /** 로드맵에 계획한 과목. general = 교양 과목 (교양 학점으로 센다) */
+    public record PlannedCourse(String courseCode, String title, double credits, boolean general) {
+
+        public PlannedCourse(String courseCode, String title, double credits) {
+            this(courseCode, title, credits, false);
+        }
     }
 
     /**
@@ -95,7 +99,7 @@ public final class GraduationGapChecker {
         for (PlannedCourse p : planned) {
             if (p.courseCode() != null && have.add(p.courseCode())) {
                 // 계획 과목은 아직 연도·학기가 없으니 먼 미래(9999)로 둔다. 이수구분은 트랙 교육과정 기준으로 다시 정해짐
-                result.add(synthetic(null, p.courseCode(), p.title(), "전공", p.credits(), 9999, 1));
+                result.add(synthetic(null, p.courseCode(), p.title(), p.general() ? "교양" : "전공", p.credits(), 9999, 1));
             }
         }
         return result;

@@ -158,7 +158,7 @@ class RoadmapApiTest {
                 .andExpect(jsonPath("$.combination.type").value("COMBINE"))
                 .andExpect(jsonPath("$.combination.track1.unitId").value("T030"))
                 .andExpect(jsonPath("$.combination.track2.unitId").value("T038"))
-                .andExpect(jsonPath("$.seniors", hasSize(0)));
+                .andExpect(jsonPath("$.seniors[0].unitId").value("T030"));
     }
 
     @Test

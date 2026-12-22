@@ -10,14 +10,20 @@ import com.boogilog.api.roadmap.recommend.TrackScorer.GradedCourse;
 import com.boogilog.api.roadmap.recommend.dto.TrackRecommendationRequest;
 import com.boogilog.api.roadmap.recommend.dto.TrackRecommendationResponse;
 import com.boogilog.api.roadmap.recommend.dto.TrackRecommendationResponse.Item;
+import com.boogilog.api.roadmap.recommend.dto.TrackRecommendationResponse.Senior;
 import com.boogilog.api.roadmap.school.AcademicUnit;
 import com.boogilog.api.roadmap.school.AcademicUnitRepository;
 import com.boogilog.api.roadmap.school.CurriculumCourse;
 import com.boogilog.api.roadmap.school.CurriculumCourseRepository;
+import com.boogilog.api.roadmap.senior.SeniorService;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -32,6 +38,7 @@ public class TrackRecommendationService {
     private final CurriculumCourseRepository curriculumRepository;
     private final CourseCompletionRepository completionRepository;
     private final CourseCompletionService completionService;
+    private final SeniorService seniorService;
 
     @Transactional(readOnly = true)
     public TrackRecommendationResponse recommend(Long userId, TrackRecommendationRequest req) {
@@ -45,8 +52,21 @@ public class TrackRecommendationService {
         List<Item> byCareer = TrackScorer.byCareer(req.careerCategory(), req.interests(),
                 req.assessment() == null ? null : req.assessment().topJobs(), candidates, TrackProfile.DEFAULTS);
 
-        // 선배 추천(seniors)은 이슈 #3 에서 공개 설정(FORK/HOMEPAGE)과 함께 채운다
-        return new TrackRecommendationResponse(byGrades, byCareer, TrackScorer.combine(byGrades, byCareer), List.of());
+        TrackRecommendationResponse.Combination combination = TrackScorer.combine(byGrades, byCareer);
+        return new TrackRecommendationResponse(byGrades, byCareer, combination, seniors(userId, req, combination));
+    }
+
+    /** 추천한 1·2트랙에서 진로가 비슷한 선배 (트랙마다 최대 3명, 로드맵을 공개한 선배만) */
+    private List<Senior> seniors(Long userId, TrackRecommendationRequest req,
+                                 TrackRecommendationResponse.Combination combination) {
+        String interests = req.interests() == null ? null : String.join(",", req.interests());
+        List<Senior> result = new ArrayList<>();
+        Set<Long> seen = new HashSet<>();
+        Stream.of(combination.track1(), combination.track2()).filter(Objects::nonNull).forEach(track ->
+                seniorService.recommend(userId, Set.of(track.unitId()), req.careerCategory(), interests).stream()
+                        .filter(s -> seen.add(s.userId()))
+                        .forEach(s -> result.add(new Senior(s.userId(), s.displayName(), track.unitId()))));
+        return result;
     }
 
     private List<TrackCurriculum> candidates() {
