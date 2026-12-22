@@ -12,6 +12,9 @@
 | DELETE | /me/course-completions/{id} | 이수 과목 삭제 (내 것만) |
 | GET | /me/academic-summary | 학업 현황: 취득·남은 학점, 트랙별 전기·전필·전선, 전필 미이수, 비교과 포인트 |
 | POST | /recommendations/tracks | 트랙 추천: 성적 기반 + 진로 기반 + 1·2트랙 조합 |
+| GET | /careers | 트랙별 진로 목록 (`?unitId=T038`): 목표양성인력(`priority` 1) 먼저, 진출 분야(2) 다음 |
+| GET | /careers/popular | 선배들이 많이 고른 진로 5개 (`?unitId=T038&scope=TRACK` 또는 `DEPARTMENT`=같은 학부) |
+| POST | /careers/suggestions | 관심 키워드로 진로 자동 추천 최대 10개 + 인기 진로 |
 | GET / POST | /me/roadmaps | 내 로드맵 목록 / 만들기 (`mode`: RECOMMENDED 자동 채움(기본) · EMPTY 들은 과목만, `creditsPerSemester`: 학기당 듣고 싶은 학점) |
 | GET / PATCH / DELETE | /roadmaps/{roadmapId} | 로드맵 상세(학기별 블록) / 이름·대표·졸업 후 계획 수정 / 삭제 |
 | POST | /roadmaps/{roadmapId}/blocks | 블록 추가 (COURSE·EXTRACURRICULAR·ACADEMIC_SYSTEM·EMPTY), 그 학기 맨 뒤 |
@@ -51,6 +54,23 @@
 - 근거 예: `관심사 게임·그림과 교육과정(게임그래픽기초) 일치, 희망 진로 게임·그래픽과 맞는 트랙`
 
 **조합**: 잘하는 1등 ≠ 되고 싶은 1등이면 `COMBINE`(되고 싶은 = 1트랙, 잘하는 = 2트랙). 같으면 `SAME`(2트랙은 두 점수 평균이 높은 다른 트랙). 한쪽만 있으면 `CAREER_ONLY`/`GRADES_ONLY`.
+
+## 진로 자동 추천 (`CareerSuggester`, /careers, 이슈 #12)
+
+진로는 꼭 골라야 하고, 적성검사 직업(`topJobs`)은 선택이다. 셋 다 `X-User-Id` 없이도 된다.
+
+진로 하나와 키워드 하나가 맞는 정도: 이름에 그대로 있으면 1.0, 비슷한 말이 있으면 0.8, 트랙 이름에만 있으면 0.5
+
+- 키워드 점수 = 0.7 × 가장 잘 맞은 키워드 + 0.3 × 전체 평균. 평균만 쓰면 키워드를 많이 고를수록 점수가 떨어져서다
+- 적성검사를 넣으면 키워드 70 : 적성검사 30. 학생이 직접 고른 키워드를 더 믿고, 검사는 참고로만 쓴다
+- 진출 분야(2순위)는 × 0.9. 가이드북이 목표양성인력을 앞세우는 순서를 따른다
+- 트랙 범위: 요청한 `unitIds` → 내 1·2트랙 → 입학 학과 → 전체. 상상력인재학부처럼 트랙을 안 정한 학부는 전체에서 찾는다
+- 인기 진로는 나보다 먼저 입학했고 미니홈피가 비공개(PRIVATE)가 아닌 사람만 센다. 적은 인원이면 누구인지 짐작될 수 있어서다
+- 진로 이름은 「2026 유연학사제 및 트랙가이드북」 그대로(`careers/track_careers.tsv`, 61개 트랙·학과). 비슷한 말 표(`RelatedWords`)는 학교 자료에 없어서 직접 정한 값
+
+```
+python3 tools/seed/extract_track_careers.py ../boogilog-data > src/main/resources/careers/track_careers.tsv
+```
 
 ## 초기 로드맵 자동 배치 (`InitialRoadmapPlanner`)
 
