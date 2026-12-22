@@ -38,14 +38,21 @@ import java.util.Set;
 public final class InitialRoadmapPlanner {
 
     public static final double DEFAULT_MAX_CREDITS = 18;
-    static final double EMPTY_BLOCK_CREDITS = 3;
-    static final int SLOTS = 8;
+    public static final double EMPTY_BLOCK_CREDITS = 3;
+    public static final int SLOTS = 8;
 
     private InitialRoadmapPlanner() {
     }
 
     public record PlannedBlock(int year, int semester, BlockType blockType, String courseCode, Long courseCompletionId,
-                               String title, double credits, BlockStatus status, String reason, String note) {
+                               String title, double credits, BlockStatus status, String reason, String note,
+                               String programId, Double points) {
+
+        public PlannedBlock(int year, int semester, BlockType blockType, String courseCode, Long courseCompletionId,
+                            String title, double credits, BlockStatus status, String reason, String note) {
+            this(year, semester, blockType, courseCode, courseCompletionId, title, credits, status, reason, note,
+                    null, null);
+        }
     }
 
     public record Plan(List<PlannedBlock> blocks, List<String> warnings) {
@@ -236,7 +243,7 @@ public final class InitialRoadmapPlanner {
     }
 
     /** 빈칸을 앞 학기부터 한 칸씩 돌아가며 넣는다. 못 넣은 개수를 돌려준다 */
-    private static int fillEmpty(List<PlannedBlock> blocks, double[] load, int start, double[] cap, int count,
+    public static int fillEmpty(List<PlannedBlock> blocks, double[] load, int start, double[] cap, int count,
                                  String title, String reason) {
         int placed = 0;
         while (placed < count) {
@@ -320,19 +327,19 @@ public final class InitialRoadmapPlanner {
         return required == null ? 0 : Math.max(0, required - have);
     }
 
-    static int recommendedSlot(CurriculumCourse cc) {
+    public static int recommendedSlot(CurriculumCourse cc) {
         return slot(cc.getRecommendedYear(), cc.getRecommendedSemester());
     }
 
-    static int slot(int year, int semester) {
+    public static int slot(int year, int semester) {
         return (year - 1) * 2 + (semester - 1);
     }
 
-    static int year(int slot) {
+    public static int year(int slot) {
         return slot / 2 + 1;
     }
 
-    static int semester(int slot) {
+    public static int semester(int slot) {
         return slot % 2 + 1;
     }
 }

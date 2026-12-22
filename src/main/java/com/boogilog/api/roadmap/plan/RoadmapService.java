@@ -4,6 +4,8 @@ import com.boogilog.api.common.ApiException;
 import com.boogilog.api.roadmap.completion.CourseCompletion;
 import com.boogilog.api.roadmap.completion.CourseCompletionRepository;
 import com.boogilog.api.roadmap.completion.CourseCompletionService;
+import com.boogilog.api.roadmap.fork.ForkChangeRepository;
+import com.boogilog.api.roadmap.fork.RoadmapForkRepository;
 import com.boogilog.api.roadmap.graduation.CreditAnalyzer;
 import com.boogilog.api.roadmap.graduation.GraduationGapChecker;
 import com.boogilog.api.roadmap.graduation.GraduationRuleSet;
@@ -38,12 +40,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 로드맵 만들기·보기·고치기. 남의 로드맵은 못 보고 못 고친다 (Fork 공개는 #3). */
+/** 로드맵 만들기·보기·고치기. 남의 로드맵은 못 보고 못 고친다 (선배 로드맵 보기는 senior, Fork 는 fork 패키지). */
 @Service
 @RequiredArgsConstructor
 public class RoadmapService {
@@ -59,6 +62,8 @@ public class RoadmapService {
     private final CourseCompletionRepository completionRepository;
     private final CourseCompletionService completionService;
     private final TrackCurriculumLoader trackLoader;
+    private final RoadmapForkRepository forkRepository;
+    private final ForkChangeRepository forkChangeRepository;
     private final Clock clock;
 
     // ───────────────────────── 로드맵 ─────────────────────────
@@ -91,21 +96,36 @@ public class RoadmapService {
                 completionRepository.findByUserIdOrderByAcademicYearAscSemesterAscIdAsc(userId), rules,
                 completionService.curriculumCredits(), recommended, req.creditsPerSemester());
 
+        Roadmap roadmap = save(userId, req.title().trim(), req.postgradPlan(), plan.blocks());
+        return toResponse(roadmap, plan.warnings(), trackIds);
+    }
+
+    /** 계획한 블록으로 새 로드맵을 저장한다. 첫 로드맵이면 대표가 된다 (자동 생성·Fork 공용) */
+    @Transactional
+    public Roadmap save(Long userId, String title, String postgradPlan, List<PlannedBlock> blocks) {
         LocalDateTime now = LocalDateTime.now(clock);
         boolean first = roadmapRepository.findByUserIdOrderByIdAsc(userId).isEmpty();
-        Roadmap roadmap = roadmapRepository.save(new Roadmap(userId, req.title().trim(), first, req.postgradPlan(), now));
+        Roadmap roadmap = roadmapRepository.save(new Roadmap(userId, title, first, postgradPlan, now));
 
         Map<String, Integer> order = new HashMap<>();
-        for (PlannedBlock b : plan.blocks()) {
+        for (PlannedBlock b : blocks) {
             int sort = order.merge(b.year() + "-" + b.semester(), 1, Integer::sum);
             blockRepository.save(RoadmapBlock.builder()
                     .roadmapId(roadmap.getId()).blockType(b.blockType()).courseCode(b.courseCode())
                     .courseCompletionId(b.courseCompletionId()).targetYear(b.year()).targetSemester(b.semester())
                     .sortOrder(sort).title(b.title()).plannedCredits(BigDecimal.valueOf(b.credits()))
                     .status(b.status()).note(b.note()).recommendationReason(b.reason())
+                    .programId(b.programId())
+                    .plannedPoints(b.points() == null ? null : BigDecimal.valueOf(b.points()))
                     .build());
         }
-        return toResponse(roadmap, plan.warnings(), trackIds);
+        return roadmap;
+    }
+
+    /** 로드맵 내용 (주인 확인 없이). 남에게 보여 줄 때는 부르는 쪽에서 공개 설정을 먼저 확인해야 한다 */
+    @Transactional(readOnly = true)
+    public RoadmapResponse view(Roadmap roadmap) {
+        return toResponse(roadmap, List.of(), myTrackIds(roadmap.getUserId()));
     }
 
     @Transactional(readOnly = true)
@@ -142,6 +162,11 @@ public class RoadmapService {
     @Transactional
     public void delete(Long userId, Long roadmapId) {
         Roadmap r = owned(userId, roadmapId);
+        // Fork 로 만든 로드맵이면 비교 기록도 같이 지운다
+        forkRepository.findByTargetRoadmapId(r.getId()).ifPresent(f -> {
+            forkChangeRepository.deleteByForkId(f.getId());
+            forkRepository.delete(f);
+        });
         blockRepository.deleteByRoadmapId(r.getId());
         roadmapRepository.delete(r);
     }
@@ -304,6 +329,7 @@ public class RoadmapService {
             t.byCode().forEach((code, cc) -> category.merge(code, cc.getCompletionCategory(),
                     (a, b) -> rank(b) > rank(a) ? b : a));
         }
+        Set<String> generalCodes = completionRepository.findGeneralCourseCodes();
         Map<Long, String> completionCategory = new HashMap<>();
         completionRepository.findByUserIdOrderByAcademicYearAscSemesterAscIdAsc(r.getUserId())
                 .forEach(c -> completionCategory.put(c.getId(), c.getCompletionCategory()));
@@ -315,6 +341,9 @@ public class RoadmapService {
             String cat = b.getCourseCode() != null ? category.get(b.getCourseCode()) : null;
             if (cat == null && b.getCourseCompletionId() != null) {
                 cat = completionCategory.get(b.getCourseCompletionId());
+            }
+            if (cat == null && generalCodes.contains(b.getCourseCode())) {
+                cat = "교양";
             }
             bySemester.computeIfAbsent(key, k -> new ArrayList<>()).add(new RoadmapResponse.Block(
                     b.getId(), b.getBlockType(), b.getCourseCode(), b.getProgramId(), b.getTitle(), cat,
@@ -355,15 +384,18 @@ public class RoadmapService {
         List<GraduationGapChecker.PlannedCourse> planned = new ArrayList<>();
         double extraGeneral = 0;
         double extraFree = 0;
+        Set<String> generalCodes = completionRepository.findGeneralCourseCodes();
         for (RoadmapBlock b : blocksOf(r.getId())) {
             if (b.getStatus() != BlockStatus.PLANNED) {
                 continue; // 들었거나 듣는 중인 과목은 이수 내역으로 센다
             }
             if (b.getBlockType() == BlockType.COURSE && b.getCourseCode() != null) {
-                planned.add(new GraduationGapChecker.PlannedCourse(b.getCourseCode(), b.getTitle(), b.credits()));
+                planned.add(new GraduationGapChecker.PlannedCourse(b.getCourseCode(), b.getTitle(), b.credits(),
+                        generalCodes.contains(b.getCourseCode())));
             } else if (b.getBlockType() == BlockType.EMPTY && "교양 선택".equals(b.getTitle())) {
                 extraGeneral += b.credits();
-            } else if (b.getBlockType() == BlockType.EMPTY) {
+            } else if (b.getBlockType() == BlockType.EMPTY || b.getBlockType() == BlockType.COURSE) {
+                // 과목코드가 없는 과목은 어느 트랙인지 알 수 없어서 졸업학점에만 센다
                 extraFree += b.credits();
             }
         }

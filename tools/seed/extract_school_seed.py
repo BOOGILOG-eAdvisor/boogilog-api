@@ -16,7 +16,8 @@ from pathlib import Path
 import openpyxl
 
 TRACKS = ["T038", "T036", "T030"]  # 웹공학, 빅데이터, 게임그래픽디자인
-DEMO_USERS = {1, 2, 7}
+DEMO_USERS = {1, 2, 3, 6, 7, 13}  # 1·7 은 후배, 나머지는 위 트랙을 듣는 선배
+DEMO_ROADMAPS = {2, 3, 6, 12}  # 선배들의 대표 로드맵 (Fork 원본). 1·7 은 시연 때 직접 만든다
 
 # (unit, from, to, completion_type, key, op, value, unit, sheet, row, status, note)
 REQUIREMENTS = [
@@ -53,7 +54,8 @@ def insert(table, cols, rows):
     print(",\n".join("  (" + ", ".join(q(v) for v in r) + ")" for r in rows) + ";\n")
 
 
-def demo_rows(sql, table, user_col):
+def demo_rows(sql, table, key_col, keys=DEMO_USERS, override=None):
+    """key_col 번째 칸이 keys 에 있는 행만. override = {칸 번호: 바꿔 넣을 값}"""
     m = re.search(rf"INSERT INTO {table} \(([^)]*)\) VALUES\n(.*?);\n", sql, re.S)
     cols = [c.strip() for c in m.group(1).split(",")]
     rows = []
@@ -62,7 +64,9 @@ def demo_rows(sql, table, user_col):
         if not line.startswith("("):
             continue
         vals = re.findall(r"'(?:[^']|'')*'|NULL|TRUE|FALSE|[-0-9.]+", line[1:-1])
-        if int(vals[user_col]) in DEMO_USERS:
+        if int(vals[key_col]) in keys:
+            for i, v in (override or {}).items():
+                vals[i] = v
             rows.append(vals)
     print(f"INSERT INTO {table} ({', '.join(cols)}) VALUES")
     print(",\n".join("  (" + ", ".join(r) + ")" for r in rows) + ";\n")
@@ -121,9 +125,17 @@ def main(data_repo):
     demo_rows(sql, "student_tracks", 0)
     demo_rows(sql, "course_completions", 1)
     demo_rows(sql, "program_completions", 1)
+    # 비밀번호 해시는 옮기지 않는다 (이 시드로는 로그인 못 함)
+    demo_rows(sql, "users", 0, override={2: "'-'"})
+    demo_rows(sql, "user_privacy_settings", 0)
+    demo_rows(sql, "homepage_likes", 1)
+    demo_rows(sql, "homepage_visits", 1)
+    demo_rows(sql, "roadmaps", 0, DEMO_ROADMAPS)
+    demo_rows(sql, "roadmap_blocks", 1, DEMO_ROADMAPS)
     print("-- 위에서 id 를 직접 넣었으니, 새로 추가되는 행은 1000번부터 쓰게 한다 (H2)")
-    print("ALTER TABLE course_completions ALTER COLUMN id RESTART WITH 1000;")
-    print("ALTER TABLE program_completions ALTER COLUMN id RESTART WITH 1000;")
+    for table in ["course_completions", "program_completions", "users", "homepage_visits", "roadmaps"]:
+        print(f"ALTER TABLE {table} ALTER COLUMN id RESTART WITH 1000;")
+    print("ALTER TABLE roadmap_blocks ALTER COLUMN id RESTART WITH 2000;")
 
 
 if __name__ == "__main__":
