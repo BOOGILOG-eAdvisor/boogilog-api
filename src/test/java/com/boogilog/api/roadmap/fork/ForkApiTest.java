@@ -116,6 +116,7 @@ class ForkApiTest {
     @Test
     @DisplayName("Fork 하면 내 트랙에 맞게 바뀌고, 검사에 오류·경고가 없고, 비교 화면에서 원본과 같이 볼 수 있다")
     void forkAndCompare() throws Exception {
+        sql("delete from course_offerings where course_code = 'V020012' and academic_year = 2026");
         ResultActions made = fork(1, 3, "{\"title\": \"UX 선배 Fork\", \"fromYear\": 3}")
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.sourceRoadmapId").value(3))
@@ -166,5 +167,22 @@ class ForkApiTest {
                         .content("{\"careerCategory\": \"게임·그래픽\", \"interests\": [\"게임\", \"그림\"]}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.seniors[?(@.unitId=='T030')].userId", contains(13)));
+    }
+
+    @Test
+    @DisplayName("데이터베이스 2026년 1학기 개설 이력 확인")
+    void databaseOfferingVerified() throws Exception {
+        assertThat(jdbc.queryForObject(
+                "select count(*) from course_offerings where course_code = 'V020012' and academic_year = 2026 and semester = 1",
+                Long.class)).isEqualTo(1L);
+
+        ResultActions made = fork(1, 3, "{\"fromYear\": 3}")
+                .andExpect(status().isCreated());
+
+        long roadmapId = id(made, "$.roadmapId");
+
+        mvc.perform(get("/roadmaps/" + roadmapId).header("X-User-Id", 1))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.semesters[*].blocks[*].courseCode", hasItem("V020012")));
     }
 }

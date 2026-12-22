@@ -1,4 +1,7 @@
 spring:
+  sql:
+    init:
+      encoding: UTF-8
   application:
     name: api
   datasource:
