@@ -23,6 +23,7 @@ import com.boogilog.api.roadmap.plan.dto.RoadmapUpdateRequest;
 import com.boogilog.api.roadmap.school.AcademicUnitRepository;
 import com.boogilog.api.roadmap.school.CourseCatalogRepository;
 import com.boogilog.api.roadmap.school.CurriculumCourse;
+import com.boogilog.api.roadmap.school.DataStatus;
 import com.boogilog.api.roadmap.school.CurriculumCourseRepository;
 import com.boogilog.api.roadmap.school.GraduationRequirementRepository;
 import com.boogilog.api.roadmap.student.StudentProfile;
@@ -80,7 +81,8 @@ public class RoadmapService {
     @Transactional
     public RoadmapResponse create(Long userId, RoadmapCreateRequest req) {
         StudentProfile profile = profileRepository.findById(userId)
-                .orElseThrow(() -> ApiException.notFound("학적 정보를 찾을 수 없어요. 프로필을 먼저 입력해 주세요"));
+                .orElseThrow(() -> ApiException.notFound("PROFILE_NOT_FOUND",
+                        "학적 정보를 찾을 수 없어요. 프로필을 먼저 입력해 주세요"));
         List<String> trackIds = trackIds(userId, req);
         boolean recommended = req.mode() != RoadmapCreateRequest.Mode.EMPTY;
         if (recommended && trackIds.isEmpty()) {
@@ -215,7 +217,7 @@ public class RoadmapService {
     @Transactional
     public RoadmapResponse updateBlock(Long userId, Long blockId, BlockUpdateRequest req) {
         RoadmapBlock block = blockRepository.findById(blockId)
-                .orElseThrow(() -> ApiException.notFound("블록을 찾을 수 없어요"));
+                .orElseThrow(() -> ApiException.notFound("BLOCK_NOT_FOUND", "블록을 찾을 수 없어요"));
         Roadmap r = owned(userId, block.getRoadmapId());
         if (req.status() != null) {
             block.changeStatus(req.status());
@@ -248,7 +250,7 @@ public class RoadmapService {
     @Transactional
     public void deleteBlock(Long userId, Long blockId) {
         RoadmapBlock block = blockRepository.findById(blockId)
-                .orElseThrow(() -> ApiException.notFound("블록을 찾을 수 없어요"));
+                .orElseThrow(() -> ApiException.notFound("BLOCK_NOT_FOUND", "블록을 찾을 수 없어요"));
         Roadmap r = owned(userId, block.getRoadmapId());
         blockRepository.delete(block);
         List<RoadmapBlock> rest = new ArrayList<>(
@@ -262,7 +264,7 @@ public class RoadmapService {
 
     private Roadmap owned(Long userId, Long roadmapId) {
         Roadmap r = roadmapRepository.findById(roadmapId)
-                .orElseThrow(() -> ApiException.notFound("로드맵을 찾을 수 없어요"));
+                .orElseThrow(() -> ApiException.notFound("ROADMAP_NOT_FOUND", "로드맵을 찾을 수 없어요"));
         if (!r.isOwnedBy(userId)) {
             throw ApiException.forbidden("내 로드맵만 보고 고칠 수 있어요");
         }
@@ -324,7 +326,9 @@ public class RoadmapService {
     private RoadmapResponse toResponse(Roadmap r, List<String> warnings, List<String> trackIds) {
         blockRepository.flush();
         Map<String, String> category = new HashMap<>();
+        List<RoadmapResponse.Track> tracks = new ArrayList<>();
         for (TrackCurriculum t : trackLoader.load(trackIds)) {
+            tracks.add(new RoadmapResponse.Track(t.unitId(), t.name(), DataStatus.of(!t.byCode().isEmpty())));
             t.byCode().forEach((code, cc) -> category.merge(code, cc.getCompletionCategory(),
                     (a, b) -> rank(b) > rank(a) ? b : a));
         }
@@ -359,7 +363,8 @@ public class RoadmapService {
                     credits.get(key), blocks));
         });
         return new RoadmapResponse(r.getId(), r.getUserId(), r.getTitle(), r.isPrimary(), r.getPostgradPlan(),
-                semesters, warnings.stream().filter(Objects::nonNull).toList(), shortfalls);
+                semesters, warnings.stream().filter(Objects::nonNull).toList(), shortfalls,
+                DataStatus.of(tracks.stream().allMatch(t -> t.dataStatus() == DataStatus.SUPPORTED)), tracks);
     }
 
     /** 들은 과목 + 듣는 중 + 이 로드맵에 계획한 과목을 다 들으면 졸업요건에서 뭐가 모자라나 */

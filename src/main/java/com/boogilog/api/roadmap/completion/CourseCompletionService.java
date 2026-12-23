@@ -91,7 +91,7 @@ public class CourseCompletionService {
     @Transactional
     public void delete(Long userId, Long completionId) {
         CourseCompletion c = completionRepository.findById(completionId)
-                .orElseThrow(() -> ApiException.notFound("이수 과목을 찾을 수 없어요"));
+                .orElseThrow(() -> ApiException.notFound("COMPLETION_NOT_FOUND", "이수 과목을 찾을 수 없어요"));
         if (!c.getUserId().equals(userId)) {
             throw ApiException.forbidden("내가 추가한 과목만 지울 수 있어요");
         }

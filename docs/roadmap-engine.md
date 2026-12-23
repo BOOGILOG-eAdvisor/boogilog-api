@@ -1,6 +1,6 @@
 # 로드맵 엔진: 트랙 추천 · 학업 현황 · 로드맵 · 선배 Fork (이슈 #1, #2, #3)
 
-담당: 최예린 · API 형식은 boogilog-docs `api/api-spec-v0.1.md` 기준
+담당: 최예린 · API 형식은 boogilog-docs `api/api-spec-v0.2.md` 기준
 
 ## 만든 API
 
@@ -12,15 +12,20 @@
 | DELETE | /me/course-completions/{id} | 이수 과목 삭제 (내 것만) |
 | GET | /me/academic-summary | 학업 현황: 취득·남은 학점, 트랙별 전기·전필·전선, 전필 미이수, 비교과 포인트 |
 | POST | /recommendations/tracks | 트랙 추천: 성적 기반 + 진로 기반 + 1·2트랙 조합 |
+| GET | /careers | 트랙별 진로 목록 (`?unitId=T038`): 목표양성인력(`priority` 1) 먼저, 진출 분야(2) 다음 |
+| GET | /careers/popular | 선배들이 많이 고른 진로 5개 (`?unitId=T038&scope=TRACK` 또는 `DEPARTMENT`=같은 학부) |
+| POST | /careers/suggestions | 관심 키워드로 진로 자동 추천 최대 10개 + 인기 진로 |
 | GET / POST | /me/roadmaps | 내 로드맵 목록 / 만들기 (`mode`: RECOMMENDED 자동 채움(기본) · EMPTY 들은 과목만, `creditsPerSemester`: 학기당 듣고 싶은 학점) |
 | GET / PATCH / DELETE | /roadmaps/{roadmapId} | 로드맵 상세(학기별 블록) / 이름·대표·졸업 후 계획 수정 / 삭제 |
 | POST | /roadmaps/{roadmapId}/blocks | 블록 추가 (COURSE·EXTRACURRICULAR·ACADEMIC_SYSTEM·EMPTY), 그 학기 맨 뒤 |
 | PATCH / DELETE | /roadmap-blocks/{blockId} | 블록 옮기기(학년·학기·순서), 상태·메모 수정, 삭제 |
 | GET | /roadmaps/{roadmapId}/check | 로드맵 검사: 개설 학기·학점 한도·선수과목·비교과·중복·졸업요건 경고 |
-| GET | /seniors | 선배 추천 (`?unitId=T038&career=백엔드`): 같은 트랙에서 진로가 비슷한 선배 3명 |
+| GET | /seniors | 선배 추천 (`?limit=6`): 같은 트랙 + 진로가 비슷한 선배. `unitId`·`career`를 넣으면 그 기준으로 |
 | GET | /users/{userId}/roadmap | 선배 대표 로드맵 (공개 설정 FORK 일 때만) |
 | POST | /roadmaps/{roadmapId}/fork | 선배 로드맵을 내 이수 현황에 맞게 다시 짜서 내 로드맵으로 저장 |
 | GET | /forks/{forkId} | Fork 비교: Fork 할 때의 원본, 지금 내 것, 바뀐 점 |
+
+에러는 모두 `{ "code", "message" }`. 404 코드: `ROADMAP_NOT_FOUND`(대표 로드맵이 없을 때도) · `BLOCK_NOT_FOUND` · `FORK_NOT_FOUND` · `PROFILE_NOT_FOUND`(프로필 입력 전) · `COMPLETION_NOT_FOUND` · `UNIT_NOT_FOUND`
 
 `X-User-Id` 헤더로 "나"를 받는다 (로그인 붙기 전까지). 트랙 추천은 헤더 없이도 됨(온보딩용, 요청에 `grades`를 넣음).
 
@@ -52,6 +57,32 @@
 - 근거 예: `관심사 게임·그림과 교육과정(게임그래픽기초) 일치, 희망 진로 게임·그래픽과 맞는 트랙`
 
 **조합**: 잘하는 1등 ≠ 되고 싶은 1등이면 `COMBINE`(되고 싶은 = 1트랙, 잘하는 = 2트랙). 같으면 `SAME`(성적 공동 1등 안에 되고 싶은 1등이 있을 때도 같은 것으로 봄. 2트랙은 두 점수 평균이 높은 다른 트랙). 한쪽만 있으면 `CAREER_ONLY`/`GRADES_ONLY`.
+
+**비율을 이렇게 정한 이유** (학교 기준이 아니라 팀이 정한 값)
+
+- 성적 80 : 이수량 20 — 얼마나 잘했는지가 핵심이고, 한 과목만 잘 들은 트랙이 1등이 되지 않게 이수량을 조금 본다
+- 이수량 만점 12학점 — 1학년이 한 트랙 관련 과목을 4개쯤 들으면 판단하기 충분하다고 봤다
+- 전기·전필 1.5배 — 그 트랙에서 꼭 들어야 하는 과목이라 전선보다 적성을 더 잘 보여 준다
+- 희망 진로 40 : 검사 직업 30 : 관심사 30 — 학생이 직접 고른 진로를 가장 크게, 검사와 관심사는 같은 크기로 보조한다. 안 넣은 항목은 빼고 계산해서 검사를 안 해도 불리하지 않다
+
+**자료가 없는 트랙**: 희망 진로와 맞지만 교육과정 자료가 없는 트랙은 `preparing`에 `dataStatus: UNSUPPORTED`로 최대 3개 따로 준다. 로드맵을 만들 수 없어서 조합에는 넣지 않는다. 로드맵 응답에도 `dataStatus`와 트랙별 `tracks[].dataStatus`가 있고, `/units`에도 있다
+
+## 진로 자동 추천 (`CareerSuggester`, /careers, 이슈 #12)
+
+진로는 꼭 골라야 하고, 적성검사 직업(`topJobs`)은 선택이다. 셋 다 `X-User-Id` 없이도 된다.
+
+진로 하나와 키워드 하나가 맞는 정도: 이름에 그대로 있으면 1.0, 비슷한 말이 있으면 0.8, 트랙 이름에만 있으면 0.5
+
+- 키워드 점수 = 0.7 × 가장 잘 맞은 키워드 + 0.3 × 전체 평균. 평균만 쓰면 키워드를 많이 고를수록 점수가 떨어져서다
+- 적성검사를 넣으면 키워드 70 : 적성검사 30. 학생이 직접 고른 키워드를 더 믿고, 검사는 참고로만 쓴다
+- 진출 분야(2순위)는 × 0.9. 가이드북이 목표양성인력을 앞세우는 순서를 따른다
+- 트랙 범위: 요청한 `unitIds` → 내 1·2트랙 → 입학 학과 → 전체. 상상력인재학부처럼 트랙을 안 정한 학부는 전체에서 찾는다
+- 인기 진로는 나보다 먼저 입학했고 미니홈피가 비공개(PRIVATE)가 아닌 사람만 센다. 적은 인원이면 누구인지 짐작될 수 있어서다
+- 진로 이름은 「2026 유연학사제 및 트랙가이드북」 그대로(`careers/track_careers.tsv`, 61개 트랙·학과). 비슷한 말 표(`RelatedWords`)는 학교 자료에 없어서 직접 정한 값
+
+```
+python3 tools/seed/extract_track_careers.py ../boogilog-data > src/main/resources/careers/track_careers.tsv
+```
 
 ## 초기 로드맵 자동 배치 (`InitialRoadmapPlanner`)
 
@@ -97,11 +128,13 @@
 
 ## 선배 추천 (`SeniorPicker`, GET /seniors)
 
-- 대상: 공개 설정이 `FORK`이고 대표 로드맵이 있고 나보다 먼저 입학한 사람. 설정을 저장한 적 없으면 비공개로 본다
+- 대상: 미니홈피를 공개했고(`HOMEPAGE`·`FORK`) 나보다 먼저 입학한 사람. 설정을 저장한 적 없으면 비공개로 본다
+- `canFork`: 공개 설정이 `FORK`이고 대표 로드맵이 있으면 `true`. 아니면 로드맵 번호·이름을 숨기고 졸업 후 계획도 비교에 쓰지 않는다
+- `match` 순서: `SAME_CAREER`(희망 진로가 같음) → `SIMILAR_CAREER`(아래 점수순) → `SAME_TRACK`(트랙만 같음, 좋아요순)
 - `unitId`를 비우면 내 1·2트랙 선배 (트랙이 없으면 전체)
 - `career`를 비우면 내 프로필의 희망 진로·관심사로 비교한다
 - 진로 점수: 희망 진로 낱말이 선배의 희망 진로·졸업 후 계획에 있으면 3점("개발자"처럼 흔한 낱말은 1점), 관심사 낱말이 겹치면 1점
-- 점수가 같으면 겹치는 트랙이 많은 순 → 좋아요 → 방문 순. 진로가 맞는 선배가 모자라면 트랙만 같은 선배로 채우고 `careerMatched=false`
+- 점수가 같으면 겹치는 트랙이 많은 순 → 좋아요 → 방문 순. `limit`은 기본 6명, 최대 20명
 - `reason`은 화면에 그대로 띄울 추천 이유
 - 학번·성적·개인 메모는 응답에 없다. 선배가 이수 내역·비교과 포인트를 비공개로 했으면 `status`·`points`가 `null`
 
@@ -117,7 +150,7 @@
 6. 비교과는 학기당 200P(이월분 포함)를 넘으면 다음 학기로 옮긴다
 7. 교양·졸업학점이 모자라면 "교양 선택"·"자유 선택" 빈칸을 넣는다
 
-바뀐 점(`changes`)의 `type`: `REMOVE` 뺌 / `MOVE` 학기 옮김 / `EMPTY` 빈칸으로 바꿈 / `ADD` 더함. `before`는 원본 자리, `after`는 내 로드맵 자리, `reason`은 화면에 그대로 띄울 문장.
+`changes`의 `type`(화면용 이름은 `typeLabel`): `KEEP` 유지 / `REMOVE` 삭제 / `MOVE` 학기 조정 / `EMPTY` 빈칸 / `ADD` 추가. `before`는 원본 자리, `after`는 내 로드맵 자리, `reason`은 화면에 그대로 띄울 문장.
 
 - 트랙을 아직 안 고른 학생은 선배 전공을 거르지 않고 가져오고 `warnings`로 알린다
 - 원본은 Fork 할 때 내용을 `roadmap_forks.source_snapshot`에 남겨서, 선배가 나중에 고치거나 지워도 비교할 수 있다

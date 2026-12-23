@@ -93,7 +93,9 @@ class ForkPlannerTest {
         assertThat(at(r, "교양과목")).isEqualTo("3-1");
         // 코드 없는 블록도 과목명으로 교육과정에 잇는다
         assertThat(at(r, "R3")).isEqualTo("3-2");
-        assertThat(r.changes()).hasSize(4);
+        assertThat(change(r, ChangeType.KEEP, "필수3").reason()).isEqualTo("A트랙 전필이라 그대로 뒀어요");
+        assertThat(change(r, ChangeType.KEEP, "교양과목").reason()).isEqualTo("교양이라 그대로 가져왔어요");
+        assertThat(r.changes()).hasSize(6);
     }
 
     @Test

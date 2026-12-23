@@ -19,8 +19,10 @@ import com.boogilog.api.roadmap.plan.BlockType;
 import com.boogilog.api.roadmap.plan.InitialRoadmapPlanner;
 import com.boogilog.api.roadmap.plan.InitialRoadmapPlanner.PlannedBlock;
 import com.boogilog.api.roadmap.plan.dto.RoadmapResponse;
+import com.boogilog.api.roadmap.recommend.Josa;
 import com.boogilog.api.roadmap.school.CourseRules;
 import com.boogilog.api.roadmap.school.CurriculumCourse;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -43,6 +45,7 @@ import java.util.stream.IntStream;
  *    자리는 내 전필·전기 → 선배의 다른 과목 → 더 넣는 전선 → 빈칸 순으로 준다.
  *    끝까지 자리가 없으면 필수는 4-2 에 넣고 경고, 나머지는 뺀다.
  * 5. 비교과는 학기당 200P 를 넘으면 다음 학기로 옮긴다.
+ *    옮기지 않고 그대로 가져온 것은 KEEP 으로 이유와 같이 남긴다.
  * 6. 교양·졸업학점이 모자라면 "교양 선택"·"자유 선택" 빈칸을 넣는다.
  */
 public final class ForkPlanner {
@@ -50,7 +53,16 @@ public final class ForkPlanner {
     private ForkPlanner() {
     }
 
-    public enum ChangeType { REMOVE, MOVE, EMPTY, ADD }
+    /** label 은 화면에 그대로 띄울 말 */
+    public enum ChangeType {
+        KEEP("유지"), REMOVE("삭제"), MOVE("학기 조정"), EMPTY("빈칸"), ADD("추가");
+
+        private final String label;
+
+        ChangeType(String label) {
+            this.label = label;
+        }
+    }
 
     /** 바뀐 블록의 이름과 자리 */
     public record Spot(String title, String courseCode, Integer year, Integer semester) {
@@ -58,6 +70,11 @@ public final class ForkPlanner {
 
     /** before = 선배 로드맵에서의 자리, after = 내 로드맵에서의 자리 */
     public record Change(ChangeType type, Spot before, Spot after, String reason) {
+
+        @JsonProperty("typeLabel")
+        public String typeLabel() {
+            return type.label;
+        }
     }
 
     /**
@@ -254,6 +271,8 @@ public final class ForkPlanner {
             if (to != at) {
                 changes.add(new Change(ChangeType.MOVE, before, spot(b.title(), null, to), at < firstSlot && to == start
                         ? "이미 지난 학기라 옮겼어요" : "학기당 비교과 " + fmt(limit) + "P 한도 때문에 옮겼어요"));
+            } else {
+                keep(before, "비교과라 선배와 같은 학기에 뒀어요");
             }
         }
 
@@ -263,6 +282,8 @@ public final class ForkPlanner {
                     BlockStatus.PLANNED, in.sourceName() + " 로드맵", "선배 개인 계획이에요. 나에게 맞는지 확인해 주세요"));
             if (to != at) {
                 changes.add(new Change(ChangeType.MOVE, before, spot(b.title(), null, to), "이미 지난 학기라 옮겼어요"));
+            } else {
+                keep(before, "선배 개인 계획이라 확인이 필요해요");
             }
         }
 
@@ -392,6 +413,8 @@ public final class ForkPlanner {
                 changes.add(new Change(ChangeType.ADD, null, spot, item.reason()));
             } else if (moved != null) {
                 changes.add(new Change(ChangeType.MOVE, sourceSpot(item), spot, moved));
+            } else {
+                keep(spot, keepReason(item));
             }
         }
 
@@ -476,6 +499,20 @@ public final class ForkPlanner {
         private static double bucketRemaining(CreditAnalyzer.TrackProgress p, String category) {
             return p.details().stream().filter(b -> b.category().equals(category) && b.remaining() != null)
                     .mapToDouble(CreditAnalyzer.Bucket::remaining).sum();
+        }
+
+        private void keep(Spot at, String reason) {
+            changes.add(new Change(ChangeType.KEEP, at, at, reason));
+        }
+
+        private String keepReason(Item item) {
+            if (item.general()) {
+                return "교양이라 그대로 가져왔어요";
+            }
+            return in.tracks().stream().filter(t -> t.contains(item.code()))
+                    .min(Comparator.comparingInt(t -> "전필".equals(t.categoryOf(item.code())) ? 0 : 1))
+                    .map(t -> t.name() + " " + Josa.attach(t.categoryOf(item.code()), "이라", "라") + " 그대로 뒀어요")
+                    .orElse("선배와 같은 학기에 뒀어요");
         }
 
         private void remove(Spot before, String reason) {

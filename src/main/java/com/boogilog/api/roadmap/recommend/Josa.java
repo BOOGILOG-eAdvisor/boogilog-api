@@ -1,12 +1,12 @@
 package com.boogilog.api.roadmap.recommend;
 
 /** 한국어 조사 붙이기: 받침 있으면 앞의 것(을·과·이), 없으면 뒤의 것(를·와·가) */
-final class Josa {
+public final class Josa {
 
     private Josa() {
     }
 
-    static String attach(String word, String withFinal, String withoutFinal) {
+    public static String attach(String word, String withFinal, String withoutFinal) {
         if (word == null || word.isEmpty()) {
             return "";
         }

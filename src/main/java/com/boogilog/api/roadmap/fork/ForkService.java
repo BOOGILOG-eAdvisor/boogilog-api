@@ -69,7 +69,8 @@ public class ForkService {
     public ForkResponse fork(Long userId, Long roadmapId, ForkRequest req) {
         SeniorRoadmapResponse source = seniorService.forkable(userId, roadmapId);
         StudentProfile profile = profileRepository.findById(userId)
-                .orElseThrow(() -> ApiException.notFound("학적 정보를 찾을 수 없어요. 프로필을 먼저 입력해 주세요"));
+                .orElseThrow(() -> ApiException.notFound("PROFILE_NOT_FOUND",
+                        "학적 정보를 찾을 수 없어요. 프로필을 먼저 입력해 주세요"));
         int admissionYear = profile.getAdmissionYear();
         List<String> trackIds = trackRepository.findByUserIdOrderByTrackSlot(userId).stream()
                 .map(StudentTrack::getAcademicUnitId).toList();
@@ -105,9 +106,9 @@ public class ForkService {
     @Transactional(readOnly = true)
     public ForkDetailResponse detail(Long userId, Long forkId) {
         RoadmapFork fork = forkRepository.findById(forkId)
-                .orElseThrow(() -> ApiException.notFound("Fork 기록을 찾을 수 없어요"));
+                .orElseThrow(() -> ApiException.notFound("FORK_NOT_FOUND", "Fork 기록을 찾을 수 없어요"));
         Roadmap mine = roadmapRepository.findById(fork.getTargetRoadmapId())
-                .orElseThrow(() -> ApiException.notFound("로드맵을 찾을 수 없어요"));
+                .orElseThrow(() -> ApiException.notFound("ROADMAP_NOT_FOUND", "로드맵을 찾을 수 없어요"));
         if (!mine.isOwnedBy(userId)) {
             throw ApiException.forbidden("내가 Fork 한 것만 볼 수 있어요");
         }

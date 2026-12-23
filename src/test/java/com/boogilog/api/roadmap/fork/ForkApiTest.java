@@ -74,28 +74,39 @@ class ForkApiTest {
         mvc.perform(get("/seniors").param("unitId", "T038").header("X-User-Id", 1))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[*].userId", contains(2, 3, 6)))
-                .andExpect(jsonPath("$[0].careerMatched").value(true))
-                .andExpect(jsonPath("$[0].reason").value(Matchers.startsWith("웹공학트랙·빅데이터트랙이 같고 진로·관심사(백엔드")))
+                .andExpect(jsonPath("$[0].match").value("SAME_CAREER"))
+                .andExpect(jsonPath("$[0].career").value("백엔드 개발자"))
+                .andExpect(jsonPath("$[0].tracks", contains("웹공학트랙", "빅데이터트랙")))
+                .andExpect(jsonPath("$[0].canFork").value(true))
+                .andExpect(jsonPath("$[0].reason").value("웹공학트랙·빅데이터트랙이 같고 희망 진로(백엔드 개발자)도 같아요"))
                 .andExpect(jsonPath("$[0].displayName").value("서버 짓는 선배"))
                 .andExpect(jsonPath("$[0].roadmapId").value(2))
                 .andExpect(content().string(Matchers.not(Matchers.containsString("DEMO2023"))));
         mvc.perform(get("/seniors").param("unitId", "T038").param("career", "프론트엔드").header("X-User-Id", 1))
                 .andExpect(jsonPath("$[0].userId").value(3))
-                .andExpect(jsonPath("$[?(@.careerMatched==true)]", hasSize(1)));
+                .andExpect(jsonPath("$[?(@.match!='SAME_TRACK')]", hasSize(1)));
+        mvc.perform(get("/seniors").param("limit", "1").header("X-User-Id", 1)).andExpect(jsonPath("$", hasSize(1)));
+        mvc.perform(get("/seniors").param("limit", "많이")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
         mvc.perform(get("/seniors").param("unitId", "NOPE")).andExpect(status().isBadRequest());
     }
 
     @Test
-    @DisplayName("공개 설정이 FORK 가 아니면 추천·보기·Fork 모두 안 된다")
+    @DisplayName("미니홈피만 공개한 선배는 추천에만 나오고 로드맵은 숨긴다. 비공개면 추천에도 안 나온다")
     void privacy() throws Exception {
         sql("update user_privacy_settings set visibility = 'HOMEPAGE' where user_id = 2");
         mvc.perform(get("/seniors").param("unitId", "T036").header("X-User-Id", 1))
-                .andExpect(jsonPath("$", hasSize(0)));
+                .andExpect(jsonPath("$[*].userId", contains(2)))
+                .andExpect(jsonPath("$[0].canFork").value(false))
+                .andExpect(jsonPath("$[0].roadmapId").value(nullValue()))
+                .andExpect(jsonPath("$[0].roadmapTitle").value(nullValue()));
         mvc.perform(get("/users/2/roadmap").header("X-User-Id", 1)).andExpect(status().isForbidden());
         fork(1, 2, "{}").andExpect(status().isForbidden());
         // 저장한 설정이 아예 없으면 비공개
         sql("delete from user_privacy_settings where user_id = 3");
-        fork(1, 3, "{}").andExpect(status().isForbidden());
+        fork(1, 3, "{}").andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        mvc.perform(get("/seniors").param("unitId", "T038").header("X-User-Id", 1))
+                .andExpect(jsonPath("$[*].userId", contains(2, 6)));
     }
 
     @Test
@@ -122,6 +133,8 @@ class ForkApiTest {
                 .andExpect(jsonPath("$.sourceRoadmapId").value(3))
                 .andExpect(jsonPath("$.changes[?(@.type=='REMOVE')].before.title", hasItem("UXUI 디자인스튜디오1")))
                 .andExpect(jsonPath("$.changes[?(@.type=='ADD')].after.courseCode", hasItem("V022003")))
+                .andExpect(jsonPath("$.changes[?(@.type=='ADD')].typeLabel", hasItem("추가")))
+                .andExpect(jsonPath("$.changes[?(@.type=='KEEP')].reason", everyItem(Matchers.not(Matchers.emptyString()))))
                 .andExpect(jsonPath("$.changes[?(@.type=='EMPTY')].before.title", hasItem("데이터베이스")));
         long forkId = id(made, "$.forkId");
         long roadmapId = id(made, "$.roadmapId");
@@ -151,7 +164,8 @@ class ForkApiTest {
     @DisplayName("내 로드맵·없는 로드맵·대표가 아닌 로드맵은 Fork 못 하고, 이름을 비우면 선배 이름으로 만든다")
     void rejects() throws Exception {
         fork(2, 2, "{}").andExpect(status().isBadRequest());
-        fork(1, 99999, "{}").andExpect(status().isNotFound());
+        fork(1, 99999, "{}").andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("ROADMAP_NOT_FOUND"));
         long id = id(fork(1, 2, "{}").andExpect(status().isCreated()), "$.roadmapId");
         mvc.perform(get("/roadmaps/" + id).header("X-User-Id", 1))
                 .andExpect(jsonPath("$.title").value("서버 짓는 선배 로드맵 Fork"))

@@ -34,7 +34,7 @@ public class SchoolDataController {
     @GetMapping("/units/{unitId}/curriculum")
     public List<CurriculumCourseResponse> curriculum(@PathVariable String unitId) {
         if (!unitRepository.existsById(unitId)) {
-            throw ApiException.notFound("학과·트랙을 찾을 수 없어요");
+            throw ApiException.notFound("UNIT_NOT_FOUND", "학과·트랙을 찾을 수 없어요");
         }
         return curriculumRepository
                 .findByAcademicUnitIdOrderByRecommendedYearAscRecommendedSemesterAscSourceRowAsc(unitId)

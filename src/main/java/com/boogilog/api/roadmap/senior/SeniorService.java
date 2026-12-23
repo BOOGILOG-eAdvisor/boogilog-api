@@ -30,8 +30,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 선배 추천과 선배 로드맵 보기. 공개 설정이 FORK 이고 대표 로드맵이 있는 사람만 나온다.
- * 같은 트랙 선배 중 진로가 비슷한 순으로 3명 (SeniorPicker). 선배 = 나보다 먼저 입학한 사람 (내 프로필이 없으면 모두).
+ * 선배 추천과 선배 로드맵 보기. 추천에는 미니홈피를 공개한 사람(HOMEPAGE, FORK)이 나오고,
+ * 로드맵 보기와 Fork 는 공개 설정이 FORK 이고 대표 로드맵이 있는 사람만 된다.
+ * 같은 트랙 선배 중 진로가 비슷한 순 (SeniorPicker). 선배 = 나보다 먼저 입학한 사람 (내 프로필이 없으면 모두).
  */
 @Service
 @RequiredArgsConstructor
@@ -39,6 +40,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class SeniorService {
 
     private static final String UNKNOWN_NAME = "이름 없는 선배";
+    private static final int MAX_LIMIT = 20;
 
     private final SeniorUserRepository userRepository;
     private final SeniorPrivacyRepository privacyRepository;
@@ -50,7 +52,7 @@ public class SeniorService {
     private final RoadmapRepository roadmapRepository;
     private final RoadmapService roadmapService;
 
-    public List<SeniorResponse> recommend(Long userId, String unitId, String career) {
+    public List<SeniorResponse> recommend(Long userId, String unitId, String career, int limit) {
         Set<String> units;
         if (unitId != null && !unitId.isBlank()) {
             if (!unitRepository.existsById(unitId)) {
@@ -61,11 +63,12 @@ public class SeniorService {
             units = userId == null ? Set.of() : trackRepository.findByUserIdOrderByTrackSlot(userId).stream()
                     .map(StudentTrack::getAcademicUnitId).collect(Collectors.toSet());
         }
-        return recommend(userId, units, career, null);
+        return recommend(userId, units, career, null, Math.max(1, Math.min(MAX_LIMIT, limit)));
     }
 
     /** units 가 비어 있으면 모든 트랙의 선배. career·interests 를 둘 다 비우면 내 프로필의 희망 진로·관심사로 비교한다 */
-    public List<SeniorResponse> recommend(Long userId, Set<String> units, String career, String interests) {
+    public List<SeniorResponse> recommend(Long userId, Set<String> units, String career, String interests,
+                                          int limit) {
         StudentProfile me = userId == null ? null : profileRepository.findById(userId).orElse(null);
         Integer myAdmission = me == null ? null : me.getAdmissionYear();
         boolean useProfile = me != null && isBlank(career) && isBlank(interests);
@@ -75,12 +78,16 @@ public class SeniorService {
         if (userId != null) {
             trackRepository.findByUserIdOrderByTrackSlot(userId).forEach(t -> myTracks.add(t.getAcademicUnitId()));
         }
-        List<Long> open = privacyRepository.findByVisibility(SeniorPrivacy.Scope.FORK).stream()
-                .map(SeniorPrivacy::getUserId).filter(id -> !id.equals(userId)).toList();
+        Map<Long, SeniorPrivacy.Scope> visibility = privacyRepository
+                .findByVisibilityIn(List.of(SeniorPrivacy.Scope.HOMEPAGE, SeniorPrivacy.Scope.FORK)).stream()
+                .collect(Collectors.toMap(SeniorPrivacy::getUserId, SeniorPrivacy::getVisibility));
+        List<Long> open = visibility.keySet().stream().filter(id -> !id.equals(userId)).toList();
         if (open.isEmpty()) {
             return List.of();
         }
+        // 로드맵(졸업 후 계획 포함)은 Fork 까지 허용한 선배 것만 읽는다
         Map<Long, Roadmap> roadmaps = roadmapRepository.findPrimaryByUserIds(open).stream()
+                .filter(r -> visibility.get(r.getUserId()) == SeniorPrivacy.Scope.FORK)
                 .collect(Collectors.toMap(Roadmap::getUserId, Function.identity(), (a, b) -> a));
         Map<Long, List<String>> tracks = trackRepository.findByUserIdInOrderByUserIdAscTrackSlotAsc(open).stream()
                 .collect(Collectors.groupingBy(StudentTrack::getUserId,
@@ -90,7 +97,7 @@ public class SeniorService {
             boolean senior = myAdmission == null || p.getAdmissionYear() < myAdmission;
             boolean sameTrack = units.isEmpty()
                     || tracks.getOrDefault(p.getUserId(), List.of()).stream().anyMatch(units::contains);
-            if (senior && sameTrack && roadmaps.containsKey(p.getUserId())) {
+            if (senior && sameTrack) {
                 profiles.put(p.getUserId(), p);
             }
         }
@@ -101,10 +108,11 @@ public class SeniorService {
         Map<Long, Long> visits = counts(visitRepository.countByOwners(profiles.keySet()));
         List<Candidate> candidates = profiles.values().stream().map(p -> new Candidate(p.getUserId(),
                 (int) tracks.getOrDefault(p.getUserId(), List.of()).stream().filter(myTracks::contains).count(),
-                join(p.getDesiredCareer(), roadmaps.get(p.getUserId()).getPostgradPlan()), p.getInterests(),
+                p.getDesiredCareer(), roadmaps.containsKey(p.getUserId())
+                        ? roadmaps.get(p.getUserId()).getPostgradPlan() : null, p.getInterests(),
                 likes.getOrDefault(p.getUserId(), 0L), visits.getOrDefault(p.getUserId(), 0L))).toList();
 
-        List<Pick> picks = SeniorPicker.pick(candidates, myCareer, myInterests);
+        List<Pick> picks = SeniorPicker.pick(candidates, myCareer, myInterests, limit);
         List<Long> pickedIds = picks.stream().map(Pick::userId).toList();
         Map<Long, String> names = userRepository.findAllById(pickedIds).stream()
                 .collect(Collectors.toMap(SeniorUser::getId, SeniorUser::getDisplayName));
@@ -119,10 +127,10 @@ public class SeniorService {
             Roadmap r = roadmaps.get(id);
             result.add(new SeniorResponse(id, names.getOrDefault(id, UNKNOWN_NAME), p.getAvatarKey(),
                     p.getCurrentGrade(), tracks.getOrDefault(id, List.of()).stream()
-                    .map(t -> new SeniorResponse.Track(t, unitNames.getOrDefault(t, t))).toList(),
-                    p.getDesiredCareer(), r.getId(), r.getTitle(), likes.getOrDefault(id, 0L),
-                    visits.getOrDefault(id, 0L), !pick.matchedWords().isEmpty(),
-                    reason(pick, tracks.getOrDefault(id, List.of()).stream().filter(myTracks::contains)
+                    .map(t -> unitNames.getOrDefault(t, t)).toList(),
+                    p.getDesiredCareer(), pick.match(), likes.getOrDefault(id, 0L), visits.getOrDefault(id, 0L),
+                    r != null, r == null ? null : r.getId(), r == null ? null : r.getTitle(),
+                    reason(pick, p.getDesiredCareer(), tracks.getOrDefault(id, List.of()).stream().filter(myTracks::contains)
                             .map(t -> unitNames.getOrDefault(t, t)).toList())));
         }
         return result;
@@ -133,14 +141,14 @@ public class SeniorService {
             requireOpen(ownerId);
         }
         Roadmap roadmap = roadmapRepository.findPrimaryByUserIds(List.of(ownerId)).stream().findFirst()
-                .orElseThrow(() -> ApiException.notFound("대표 로드맵이 아직 없어요"));
+                .orElseThrow(() -> ApiException.notFound("ROADMAP_NOT_FOUND", "대표 로드맵이 아직 없어요"));
         return publicView(roadmap);
     }
 
     /** Fork 할 수 있는 로드맵인지 확인하고 공개용 내용을 돌려준다. 공개한 선배의 대표 로드맵만 된다 */
     public SeniorRoadmapResponse forkable(Long userId, Long roadmapId) {
         Roadmap roadmap = roadmapRepository.findById(roadmapId)
-                .orElseThrow(() -> ApiException.notFound("로드맵을 찾을 수 없어요"));
+                .orElseThrow(() -> ApiException.notFound("ROADMAP_NOT_FOUND", "로드맵을 찾을 수 없어요"));
         if (roadmap.isOwnedBy(userId)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "내 로드맵은 Fork 할 수 없어요");
         }
@@ -176,22 +184,22 @@ public class SeniorService {
                 roadmap.getPostgradPlan(), semesters);
     }
 
-    /** 예: "웹공학트랙이 같고 진로·관심사(백엔드, 데이터)가 비슷해요" */
-    private static String reason(Pick pick, List<String> sharedTracks) {
+    /** 예: "웹공학트랙이 같고 희망 진로(백엔드 개발자)도 같아요", "웹공학트랙이 같고 진로·관심사(데이터)가 비슷해요" */
+    private static String reason(Pick pick, String career, List<String> sharedTracks) {
         String track = String.join("·", sharedTracks);
+        if (pick.match() == SeniorPicker.Match.SAME_CAREER) {
+            return track.isEmpty() ? "희망 진로(" + career.trim() + ")가 같아요"
+                    : track + "이 같고 희망 진로(" + career.trim() + ")도 같아요";
+        }
         String words = pick.matchedWords().stream().limit(3).collect(Collectors.joining(", "));
         if (words.isEmpty()) {
-            return track.isEmpty() ? "로드맵을 공개한 선배예요" : track + "이 같아요";
+            return track.isEmpty() ? "미니홈피를 공개한 선배예요" : track + "이 같아요";
         }
         return (track.isEmpty() ? "" : track + "이 같고 ") + "진로·관심사(" + words + ")가 비슷해요";
     }
 
     private static boolean isBlank(String text) {
         return text == null || text.isBlank();
-    }
-
-    private static String join(String a, String b) {
-        return (a == null ? "" : a) + " " + (b == null ? "" : b);
     }
 
     private static Map<Long, Long> counts(List<OwnerCount> rows) {

@@ -55,7 +55,8 @@ public class RoadmapCheckService {
     public RoadmapCheckResponse check(Long userId, Long roadmapId) {
         Roadmap roadmap = roadmapService.ownedRoadmap(userId, roadmapId);
         StudentProfile profile = profileRepository.findById(userId)
-                .orElseThrow(() -> ApiException.notFound("학적 정보를 찾을 수 없어요. 프로필을 먼저 입력해 주세요"));
+                .orElseThrow(() -> ApiException.notFound("PROFILE_NOT_FOUND",
+                        "학적 정보를 찾을 수 없어요. 프로필을 먼저 입력해 주세요"));
         int admissionYear = profile.getAdmissionYear();
 
         List<CourseCompletion> completions = completionRepository.findByUserIdOrderByAcademicYearAscSemesterAscIdAsc(userId);
