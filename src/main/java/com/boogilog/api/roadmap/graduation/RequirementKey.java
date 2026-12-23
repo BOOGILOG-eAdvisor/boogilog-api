@@ -17,6 +17,13 @@ public final class RequirementKey {
     public static final String HONOR_GPA_THRESHOLD = "HONOR_GPA_THRESHOLD";
     /** 이만큼까지 신청 가능 */
     public static final String HONOR_MAX_CREDITS_PER_SEMESTER = "HONOR_MAX_CREDITS_PER_SEMESTER";
+    /** 성적우수가 되려면 직전 학기에 취득해야 하는 학점 (F 도 없어야 함) */
+    public static final String HONOR_MIN_CREDITS = "HONOR_MIN_CREDITS";
+    /**
+     * 전기·전필을 기준보다 많이 들은 학점을 전선으로 인정할지. 1 이거나 규칙이 없으면 인정, 0 이면 인정하지 않음.
+     * 인정 여부는 학교 확인 중인 가정이라 시드에는 아직 넣지 않았다.
+     */
+    public static final String CORE_EXCESS_AS_ELECTIVE = "CORE_EXCESS_AS_ELECTIVE";
 
     /** 융합전공Ⅰ = 1·2트랙 각각 39학점 */
     public static final String DOUBLE_TRACK = "융합전공Ⅰ";

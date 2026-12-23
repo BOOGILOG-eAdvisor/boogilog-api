@@ -28,6 +28,8 @@ WEB_SHEET_UNITS = {
 }
 DEMO_USERS = {1, 2, 3, 6, 7, 13}  # 1·7 은 후배, 나머지는 선배
 DISPLAY_USERS = set(range(1, 17))  # 미니홈피 소유자 이름 표시용 가상 계정
+# 시연 계정 공용 비밀번호의 BCrypt 해시 (PR 21 로그인에서 넣은 값)
+DEMO_PASSWORD_HASH = "$2b$10$8IndLJ1UX2bz/guTzkgSLegl.2O8V2N5Yjh7GuBmIcINFcS4ojq1u"
 DEMO_ROADMAPS = {2, 3, 6, 12}  # 선배들의 대표 로드맵 (Fork 원본). 1·7 은 시연 때 직접 만든다
 
 # (unit, from, to, completion_type, key, op, value, unit, sheet, row, status, note)
@@ -51,8 +53,11 @@ REQUIREMENTS = [
     (None, 2016, None, None, "EXTRA_POINTS_PER_SEMESTER", "<=", 200, "POINT", None, None, "VERIFIED", "학기당 200P 인정, 초과분 200P 한도 이월 (공식웹_학사규칙)"),
     (None, 2016, None, None, "MAX_CREDITS_PER_SEMESTER", "<=", 18, "CREDIT", "학사규칙10", 11, "VERIFIED", "학기당 최대 18학점 (R010, 학사경고 예외는 미반영)"),
     (None, 2016, None, None, "HONOR_GPA_THRESHOLD", ">=", 4.0, "GPA", "학사규칙10", 11, "VERIFIED", "직전 학기 평점 4.0 이상이면 (R010 성적우수 예외, 예린 확인 12/22)"),
+    (None, 2016, None, None, "HONOR_MIN_CREDITS", ">=", 15, "CREDIT", None, None, "VERIFIED", "성적우수는 직전 학기 15학점 이상 취득, F 없음도 필요 (2026-1 학업이수가이드 6쪽)"),
     (None, 2016, None, None, "HONOR_MAX_CREDITS_PER_SEMESTER", "<=", 21, "CREDIT", "학사규칙10", 11, "VERIFIED", "21학점까지 신청 가능 (성적우수, 예린 확인 12/22)"),
     (None, 2024, None, None, "GENERAL_REQUIRED_CREDITS", ">=", 13, "CREDIT", None, None, "PENDING", "24학번 교필 13 — 학번별 차이 확인 전이라 엔진 미사용"),
+    # 전기·전필 초과분의 전선 인정은 학교 확인 중이라 넣지 않음 (규칙이 없으면 인정). 인정하지 않는다고 확인되면
+    # CORE_EXCESS_AS_ELECTIVE 를 값 0, VERIFIED 로 추가
 ]
 
 
@@ -157,8 +162,7 @@ def main(data_repo):
     demo_rows(sql, "student_tracks", 0)
     demo_rows(sql, "course_completions", 1)
     demo_rows(sql, "program_completions", 1)
-    # 비밀번호 해시는 옮기지 않는다 (이 시드로는 로그인 못 함)
-    demo_rows(sql, "users", 0, keys=DISPLAY_USERS, override={2: "'-'"})
+    demo_rows(sql, "users", 0, keys=DISPLAY_USERS, override={2: q(DEMO_PASSWORD_HASH)})
     demo_rows(sql, "user_privacy_settings", 0)
     demo_rows(sql, "homepage_likes", 1)
     demo_rows(sql, "homepage_visits", 1)

@@ -27,18 +27,19 @@ import java.util.Set;
  * 2. 앞으로 채울 칸은 "이번 학기"부터. 이번 학기에 이미 이수 기록이 있으면 다음 학기부터.
  * 3. 남은 전공 과목을 고른다.
  *    ① 두 트랙의 안 들은 전필 전부와, 기준(3학점)이 모자랄 때만 전기 (1트랙 → 2트랙)
- *    ② 그다음 트랙별로 전선을 트랙 합계(39)를 채울 만큼만.
+ *    ② 그다음 트랙별로 전선을 트랙 합계(39)를 채울 만큼만 (전기·전필 초과분을 전선으로 인정하지 않는 규칙이면 전선 기준 21도 채움).
  *    두 트랙에 다 있는 과목은 한 번만 넣고 먼저 넣은 트랙에 센다.
  *    전선은 권장 학기가 아직 안 지난 과목을 먼저 고른다.
  * 4. 과목을 권장 학기 칸에 넣는다. 권장 학기가 지났으면 같은 학기(1학기/2학기) 중 가장 가까운 앞으로의 칸에,
  *    칸이 학기당 최대 학점(18)을 넘으면 다음 같은 학기 칸으로 민다. 그래도 없으면 아무 빈 칸, 끝까지 없으면 4-2에 넣고 경고.
  *    학기당 최대 학점은 학생이 고른 학점(드롭다운)과 학교 한도(18) 중 작은 값.
- *    단, 채우기 시작하는 첫 학기는 직전 학기 평점이 4.0 이상이면 21까지 (그 뒤 학기는 아직 성적을 모르니 18).
+ *    단, 채우기 시작하는 첫 학기는 직전 학기 성적우수(평점 4.0 이상, 15학점 이상 취득, F 없음)면 21까지 (그 뒤 학기는 아직 성적을 모르니 18).
  * 5. 교양이 모자라면 "교양 선택" 빈칸(3학점), 졸업학점(130)까지 모자라면 "자유 선택" 빈칸을 앞 학기부터 채운다.
  */
 public final class InitialRoadmapPlanner {
 
     public static final double DEFAULT_MAX_CREDITS = 18;
+    public static final double DEFAULT_HONOR_MIN_CREDITS = 15;
     public static final double EMPTY_BLOCK_CREDITS = 3;
     public static final int SLOTS = 8;
 
@@ -111,19 +112,17 @@ public final class InitialRoadmapPlanner {
 
         // 학기별 최대 학점: 학교 한도(18) 안에서 학생이 고른 학점. 첫 학기만 직전 학기 성적우수면 21까지
         double[] cap = semesterCaps(rules, completions, startTerm, firstSlot, wantedCredits);
-        Double honorGpa = rules.get(HONOR_GPA_THRESHOLD);
-        Double prevGpa = termGpa(completions, startTerm.previous());
         boolean honor = isHonor(rules, completions, startTerm);
         if (honor && cap[firstSlot] > maxCredits) {
-            warnings.add("직전 학기 평점 " + prevGpa + " (" + honorGpa + " 이상)이라 " + year(firstSlot) + "학년 "
+            warnings.add("직전 학기 성적우수(" + honorCondition(rules) + ")라서 " + year(firstSlot) + "학년 "
                     + semester(firstSlot) + "학기는 " + (int) cap[firstSlot] + "학점까지 넣었어요");
         }
         if (wantedCredits != null && wantedCredits > maxCredits) {
             warnings.add(honor
                     ? "학기당 " + (int) maxCredits + "학점을 넘는 건 직전 학기 성적으로 확인되는 첫 학기만 가능해서, 그 뒤 학기는 "
                             + (int) maxCredits + "학점으로 계획했어요"
-                    : wantedCredits + "학점은 직전 학기 평점 " + (honorGpa == null ? "" : honorGpa + " ")
-                            + "이상일 때만 들을 수 있어서 " + (int) maxCredits + "학점으로 계획했어요");
+                    : wantedCredits + "학점은 직전 학기 성적우수(" + honorCondition(rules) + ")일 때만 들을 수 있어서 "
+                            + (int) maxCredits + "학점으로 계획했어요");
         }
 
         // 3. 남은 전공 과목 고르기 (수강 중인 과목은 들은 것으로 보고 계산)
@@ -162,6 +161,10 @@ public final class InitialRoadmapPlanner {
                 continue;
             }
             double electiveNeed = trackRequired - done.tracks().get(i).earned() - plannedCore[i];
+            if (!rules.coreExcessCountsAsElective()) {
+                // 초과분을 인정하지 않으면 합계가 찼어도 전선은 따로 채워야 한다
+                electiveNeed = Math.max(electiveNeed, remainingOf(done.tracks().get(i), "전선"));
+            }
             List<CurriculumCourse> options = t.byCode().values().stream()
                     .filter(cc -> "전선".equals(cc.getCompletionCategory()))
                     .filter(cc -> !taken.contains(cc.getCourseCode()) && !chosen.contains(cc.getCourseCode()))
@@ -277,7 +280,7 @@ public final class InitialRoadmapPlanner {
 
     /**
      * 학기별 최대 학점 (8칸). 학생이 고른 학점과 학교 한도 중 작은 값.
-     * 첫 계획 학기만 직전 학기 평점이 기준 이상이면 성적우수 한도까지.
+     * 첫 계획 학기만 직전 학기가 성적우수면 성적우수 한도까지.
      */
     public static double[] semesterCaps(GraduationRuleSet rules, List<CourseCompletion> completions,
                                         Term firstTerm, int firstSlot, Integer wantedCredits) {
@@ -292,11 +295,42 @@ public final class InitialRoadmapPlanner {
         return cap;
     }
 
+    /** 직전 학기 성적우수: 평점 기준 이상, 기준 학점 이상 취득, F 없음을 모두 채워야 한다 */
     public static boolean isHonor(GraduationRuleSet rules, List<CourseCompletion> completions, Term firstTerm) {
         Double honorGpa = rules.get(HONOR_GPA_THRESHOLD);
         Double honorMax = rules.get(HONOR_MAX_CREDITS_PER_SEMESTER);
-        Double prevGpa = termGpa(completions, firstTerm.previous());
-        return honorGpa != null && honorMax != null && prevGpa != null && prevGpa >= honorGpa;
+        Term previous = firstTerm.previous();
+        Double prevGpa = termGpa(completions, previous);
+        return honorGpa != null && honorMax != null && prevGpa != null && prevGpa >= honorGpa
+                && termCredits(completions, previous) >= honorMinCredits(rules) && !hasF(completions, previous);
+    }
+
+    private static double honorMinCredits(GraduationRuleSet rules) {
+        Double min = rules.get(HONOR_MIN_CREDITS);
+        return min == null ? DEFAULT_HONOR_MIN_CREDITS : min;
+    }
+
+    /** 화면 안내에 쓰는 성적우수 조건 */
+    private static String honorCondition(GraduationRuleSet rules) {
+        Double gpa = rules.get(HONOR_GPA_THRESHOLD);
+        return (gpa == null ? "" : "평점 " + gpa + " 이상, ") + (int) honorMinCredits(rules) + "학점 이상 취득, F 없음";
+    }
+
+    /** 그 학기에 통과한 학점 (P 포함, F·NP 제외) */
+    private static double termCredits(List<CourseCompletion> completions, Term term) {
+        return completions.stream().filter(c -> isIn(c, term))
+                .filter(c -> c.getCompletionStatus() == CompletionStatus.COMPLETED && !isFail(c.getGradeValue()))
+                .mapToDouble(CourseCompletion::credits).sum();
+    }
+
+    private static boolean hasF(List<CourseCompletion> completions, Term term) {
+        return completions.stream().filter(c -> isIn(c, term))
+                .anyMatch(c -> c.getCompletionStatus() == CompletionStatus.FAILED
+                        || "F".equalsIgnoreCase(c.getGradeValue()));
+    }
+
+    private static boolean isIn(CourseCompletion c, Term term) {
+        return c.getAcademicYear() == term.year() && c.getSemester() == term.semester();
     }
 
     /** 그 학기에 성적이 나온 과목들의 평점 (없으면 null) */
@@ -305,7 +339,7 @@ public final class InitialRoadmapPlanner {
         double credits = 0;
         for (CourseCompletion c : completions) {
             if (c.getCompletionStatus() != CompletionStatus.COMPLETED || c.getEarnedCredits() == null
-                    || c.getAcademicYear() != term.year() || c.getSemester() != term.semester()) {
+                    || !isIn(c, term)) {
                 continue;
             }
             var gp = com.boogilog.api.roadmap.completion.GradePoint.of(c.getGradeValue());
