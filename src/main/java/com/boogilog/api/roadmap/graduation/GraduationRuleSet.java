@@ -43,4 +43,9 @@ public final class GraduationRuleSet {
     public Double get(String key) {
         return values.get(key);
     }
+
+    /** 전기·전필 초과분을 전선으로 인정하는지 (0 이라고 적혀 있을 때만 인정하지 않음) */
+    public boolean coreExcessCountsAsElective() {
+        return values.getOrDefault(RequirementKey.CORE_EXCESS_AS_ELECTIVE, 1.0) != 0;
+    }
 }

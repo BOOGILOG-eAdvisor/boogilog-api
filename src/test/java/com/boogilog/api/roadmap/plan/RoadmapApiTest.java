@@ -99,7 +99,7 @@ class RoadmapApiTest {
         // 성적우수가 아닌데 21학점을 고르면 18학점으로
         create(1, "{\"title\": \"빡세게\", \"creditsPerSemester\": 21}")
                 .andExpect(jsonPath("$.semesters[4].credits").value(18.0))
-                .andExpect(jsonPath("$.warnings[0]").value("21학점은 직전 학기 평점 4.0 이상일 때만 들을 수 있어서 18학점으로 계획했어요"));
+                .andExpect(jsonPath("$.warnings[0]").value("21학점은 직전 학기 성적우수(평점 4.0 이상, 15학점 이상 취득, F 없음)일 때만 들을 수 있어서 18학점으로 계획했어요"));
         create(1, "{\"title\": \"x\", \"creditsPerSemester\": 30}").andExpect(status().isBadRequest());
     }
 

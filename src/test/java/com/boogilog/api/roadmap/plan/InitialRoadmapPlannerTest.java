@@ -6,14 +6,18 @@ import static com.boogilog.api.roadmap.Fixtures.inProgress;
 import static com.boogilog.api.roadmap.graduation.RequirementKey.*;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.boogilog.api.roadmap.completion.CompletionStatus;
+import com.boogilog.api.roadmap.completion.CourseCompletion;
 import com.boogilog.api.roadmap.graduation.GraduationRuleSet;
 import com.boogilog.api.roadmap.graduation.Term;
 import com.boogilog.api.roadmap.graduation.TrackCurriculum;
 import com.boogilog.api.roadmap.plan.InitialRoadmapPlanner.Plan;
 import com.boogilog.api.roadmap.plan.InitialRoadmapPlanner.PlannedBlock;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -91,27 +95,71 @@ class InitialRoadmapPlannerTest {
     }
 
     @Test
-    @DisplayName("직전 학기 평점이 4.0 이상이면 첫 학기는 한도를 늘려 준다")
+    @DisplayName("직전 학기 평점 4.0 이상, 15학점 이상, F 없음을 모두 채우면 첫 학기는 한도를 늘려 준다")
     void honorStudentGetsMoreCredits() {
+        // 2025 입학, 지금 2026-1(기록 없음) → 2-1 부터. 직전 학기는 2025-2
+        Plan honor = planAfter(term("A+", "A+", "A0", "A0", "A0"));
+        assertThat(find(honor, "H3")).extracting(PlannedBlock::year, PlannedBlock::semester).containsExactly(2, 1);
+        assertThat(honor.warnings())
+                .contains("직전 학기 성적우수(평점 4.0 이상, 15학점 이상 취득, F 없음)라서 2학년 1학기는 9학점까지 넣었어요");
+        // P 과목도 취득 학점에 들어간다
+        assertThat(find(planAfter(term("A+", "A+", "A0", "A0", "P")), "H3").year()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("평점이 낮거나, 15학점이 안 되거나, F 가 있으면 한도를 늘리지 않는다")
+    void honorNeedsGpaCreditsAndNoF() {
+        List<CourseCompletion> failedStatus = new ArrayList<>(term("A+", "A+", "A+", "A+", "A+"));
+        failedStatus.add(CourseCompletion.builder().userId(1L).courseCode("Q").reportedCourseCode("Q")
+                .courseNameSnapshot("Q").academicYear(2025).semester(2).completionCategory("교양")
+                .completionStatus(CompletionStatus.FAILED).build());
+        for (List<CourseCompletion> previous : List.of(
+                term("B+", "B+", "B+", "A0", "A0"),                      // 평점 3.7
+                term("A+", "A+", "A+", "A+"),                            // 12학점
+                term("A+", "A+", "A+", "A+", "NP"),                      // NP 는 취득 학점이 아님
+                term("A+", "A+", "A+", "A+", "A+", "A+", "A+", "A+", "F"), // 평점 4.0, 24학점이지만 F
+                failedStatus)) {
+            // 그대로 6학점 → H3 은 다음 1학기(3-1)로
+            assertThat(find(planAfter(previous), "H3"))
+                    .extracting(PlannedBlock::year, PlannedBlock::semester).containsExactly(3, 1);
+        }
+    }
+
+    @Test
+    @DisplayName("전필 초과분만큼 전선을 덜 넣고, 인정하지 않는 규칙이면 전선을 기준만큼 따로 넣는다")
+    void requiredExcessReplacesElectivesUnlessTurnedOff() {
+        TrackCurriculum t = TrackCurriculum.of("T", "T트랙", List.of(
+                curriculum("T", "R1", "R1", "전필", 1, 1), curriculum("T", "R2", "R2", "전필", 1, 2),
+                curriculum("T", "E1", "E1", "전선", 2, 1), curriculum("T", "E2", "E2", "전선", 2, 2)));
+        // 합계 9 = 전필 3 + 전선 6 인데 전필만 6학점
+        Map<String, Double> values = new HashMap<>(Map.of(TRACK_CREDITS, 9.0, TRACK_REQUIRED_CREDITS, 3.0,
+                TRACK_ELECTIVE_CREDITS, 6.0));
+        assertThat(electives(t, values)).containsExactly("E1");
+
+        values.put(CORE_EXCESS_AS_ELECTIVE, 0.0);
+        assertThat(electives(t, values)).containsExactlyInAnyOrder("E1", "E2");
+    }
+
+    private static List<String> electives(TrackCurriculum t, Map<String, Double> rules) {
+        return InitialRoadmapPlanner.plan(2026, new Term(2026, 1), List.of(t), List.of(), GraduationRuleSet.of(rules),
+                        Map.of(), true).blocks().stream().map(PlannedBlock::courseCode)
+                .filter(c -> c != null && c.startsWith("E")).toList();
+    }
+
+    /** 2025-2 학기 성적 (과목당 3학점) */
+    private static List<CourseCompletion> term(String... grades) {
+        return IntStream.range(0, grades.length)
+                .mapToObj(i -> completed("P" + i, "교양", grades[i], 2025, 2, 1)).toList();
+    }
+
+    private static Plan planAfter(List<CourseCompletion> previous) {
         TrackCurriculum t = TrackCurriculum.of("H", "H트랙", List.of(
                 curriculum("H", "H1", "H1", "전필", 2, 1),
                 curriculum("H", "H2", "H2", "전필", 2, 1),
                 curriculum("H", "H3", "H3", "전필", 2, 1)));
-        GraduationRuleSet rules = GraduationRuleSet.of(Map.of(MAX_CREDITS_PER_SEMESTER, 6.0,
-                HONOR_GPA_THRESHOLD, 4.0, HONOR_MAX_CREDITS_PER_SEMESTER, 9.0));
-
-        // 2025 입학, 지금 2026-1(기록 없음) → 2-1 부터. 직전 학기 1-2 평점 (4.5+4.0)/2 = 4.25
-        Plan honor = InitialRoadmapPlanner.plan(2025, new Term(2026, 1), List.of(t), List.of(
-                completed("P1", "교양", "A+", 2025, 2, 1), completed("P2", "교양", "A0", 2025, 2, 1)),
-                rules, Map.of(), true);
-        assertThat(find(honor, "H3")).extracting(PlannedBlock::year, PlannedBlock::semester).containsExactly(2, 1);
-        assertThat(honor.warnings()).contains("직전 학기 평점 4.25 (4.0 이상)이라 2학년 1학기는 9학점까지 넣었어요");
-
-        // 평점 3.75 면 그대로 6학점 → H3 은 다음 1학기(3-1)로
-        Plan normal = InitialRoadmapPlanner.plan(2025, new Term(2026, 1), List.of(t), List.of(
-                completed("P1", "교양", "A0", 2025, 2, 1), completed("P2", "교양", "B+", 2025, 2, 1)),
-                rules, Map.of(), true);
-        assertThat(find(normal, "H3")).extracting(PlannedBlock::year, PlannedBlock::semester).containsExactly(3, 1);
+        return InitialRoadmapPlanner.plan(2025, new Term(2026, 1), List.of(t), previous,
+                GraduationRuleSet.of(Map.of(MAX_CREDITS_PER_SEMESTER, 6.0, HONOR_GPA_THRESHOLD, 4.0,
+                        HONOR_MAX_CREDITS_PER_SEMESTER, 9.0)), Map.of(), true);
     }
 
     @Test

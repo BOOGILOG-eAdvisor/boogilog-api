@@ -74,17 +74,26 @@ class CreditAnalyzerTest {
     }
 
     @Test
-    @DisplayName("전기를 넘치게 들으면 넘친 학점은 전선으로 인정")
-    void foundationOverflowCountsAsElective() {
+    @DisplayName("전기를 넘치게 들으면 넘친 학점은 전선으로 인정하고, 인정하지 않는 규칙이면 세지 않는다")
+    void foundationExcessCountsAsElectiveUnlessTurnedOff() {
         TrackCurriculum t = TrackCurriculum.of("T", "T트랙", List.of(
                 curriculum("T", "F1", "기초1", "전기", 1, 1),
                 curriculum("T", "F2", "기초2", "전기", 1, 2)));
-        Result r = CreditAnalyzer.analyze(List.of(completed("F1", "전기", "A0"), completed("F2", "전기", "A0")),
-                List.of(t), rules, Map.of());
-        assertThat(r.tracks().get(0).details()).containsExactly(
+        var completions = List.of(completed("F1", "전기", "A0"), completed("F2", "전기", "A0"));
+
+        var now = CreditAnalyzer.analyze(completions, List.of(t), rules, Map.of()).tracks().get(0);
+        assertThat(now.details()).containsExactly(
                 new Bucket("전기", 6.0, 3.0, 0.0),
                 new Bucket("전필", 0.0, 15.0, 15.0),
                 new Bucket("전선", 0.0, 21.0, 18.0));
+        assertThat(now.earned()).isEqualTo(6.0);
+        assertThat(now.remaining()).isEqualTo(33.0);
+
+        GraduationRuleSet turnedOff = GraduationRuleSet.of(Map.of(TRACK_CREDITS, 39.0, TRACK_FOUNDATION_CREDITS, 3.0,
+                TRACK_REQUIRED_CREDITS, 15.0, TRACK_ELECTIVE_CREDITS, 21.0, CORE_EXCESS_AS_ELECTIVE, 0.0));
+        var off = CreditAnalyzer.analyze(completions, List.of(t), turnedOff, Map.of()).tracks().get(0);
+        assertThat(off.details().get(2)).isEqualTo(new Bucket("전선", 0.0, 21.0, 21.0));
+        assertThat(off.remaining()).isEqualTo(36.0);  // 39 - 6 이 아니라 전필 15 + 전선 21
     }
 
     @Test

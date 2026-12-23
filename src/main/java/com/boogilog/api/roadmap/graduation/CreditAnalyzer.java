@@ -30,7 +30,8 @@ import java.util.stream.Collectors;
  *      ③ 트랙 합계(39)가 더 많이 모자란 트랙 → 그래도 같으면 1트랙
  *    한 과목은 한 트랙에만 들어간다 (두 번 세지 않음).
  * 4. 이수구분은 학생이 들은 당시 값이 아니라 그 트랙 교육과정 기준이다 (웹프로그래밍: 웹공학 전필, 빅데이터 전선).
- * 5. 전기·전필을 기준보다 많이 들으면 넘친 학점은 전선으로 인정한다 (학교 확인 필요한 가정).
+ * 5. 전기·전필을 기준보다 많이 들으면 넘친 학점은 전선으로 인정한다 (가정, 학교 확인 중).
+ *    인정하지 않는다고 확인되면 CORE_EXCESS_AS_ELECTIVE 규칙을 0 으로 넣으면 된다.
  */
 public final class CreditAnalyzer {
 
@@ -148,22 +149,26 @@ public final class CreditAnalyzer {
     private static TrackProgress trackProgress(TrackCurriculum track, Map<String, Double> buckets,
                                                GraduationRuleSet rules) {
         double total = buckets.values().stream().mapToDouble(Double::doubleValue).sum();
-        // 전기·전필 초과분은 전선으로 넘긴다
+        // 전기·전필 초과분은 전선으로 넘긴다 (인정하지 않는 규칙이면 안 넘김)
+        boolean excessCounts = rules.coreExcessCountsAsElective();
         double overflow = 0;
+        double bucketGaps = 0;
         List<Bucket> details = new ArrayList<>();
         for (String category : TRACK_CATEGORIES) {
             double got = buckets.getOrDefault(category, 0.0);
             Double required = rules.get(bucketKey(category));
             double counted = "전선".equals(category) ? got + overflow : got;
-            if (required != null && !"전선".equals(category) && got > required) {
+            if (excessCounts && required != null && !"전선".equals(category) && got > required) {
                 overflow += got - required;
             }
-            details.add(new Bucket(category, round(got), required,
-                    required == null ? null : round(Math.max(0, required - counted))));
+            double bucketGap = Math.max(0, gap(required, counted));
+            bucketGaps += bucketGap;
+            details.add(new Bucket(category, round(got), required, required == null ? null : round(bucketGap)));
         }
         Double required = rules.get(TRACK_CREDITS);
+        // 합계 39를 채웠어도 전선 같은 구분이 모자라면 그만큼은 아직 남은 학점이다
         return new TrackProgress(track.unitId(), track.name(), round(total), required,
-                required == null ? null : round(Math.max(0, required - total)), details);
+                required == null ? null : round(Math.max(required - total, bucketGaps)), details);
     }
 
     /** 각 트랙 전필 중 아직 안 들은 과목 (수강 중인 과목은 빼고) */

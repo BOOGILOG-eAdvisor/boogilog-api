@@ -333,7 +333,8 @@ public final class ForkPlanner {
                         .toList();
                 for (CurriculumCourse cc : options) {
                     CreditAnalyzer.TrackProgress p = analyze(placedItems()).tracks().get(i);
-                    boolean enough = (p.remaining() == null || p.remaining() <= 0) && bucketRemaining(p, "전선") <= 0;
+                    boolean enough = (p.required() == null || p.earned() >= p.required())
+                            && bucketRemaining(p, "전선") <= 0;
                     if (enough) {
                         break;
                     }
