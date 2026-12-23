@@ -17,7 +17,7 @@ import org.hibernate.annotations.UpdateTimestamp;
 
 /**
  * 블로그 게시글.
- * aiSummary, aiStatus는 3주차 AI 요약 단계에서 쓴다. 지금은 컬럼만 만들어 둔다.
+ * myRole·resultUrl·learned는 선택 입력 칸 (포트폴리오로 이어짐). aiSummary·aiStatus는 AI 요약 단계에서 쓴다.
  */
 @Entity
 @Table(name = "posts")
@@ -29,7 +29,6 @@ public class Post {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    /** 글쓴이. 로그인 기능이 붙기 전까지는 요청 헤더(X-User-Id)로 받는다. */
     @Column(nullable = false)
     private Long userId;
 
@@ -42,6 +41,26 @@ public class Post {
 
     @Column(nullable = false, columnDefinition = "TEXT")
     private String content;
+
+    /** 수상·합격 체크. 사용자가 체크한 값만 쓴다 (AI가 추측해서 넣지 않음) */
+    @Column(nullable = false)
+    private boolean achieved;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 10)
+    private PostVisibility visibility = PostVisibility.PUBLIC;
+
+    /** 선택: 내 역할 */
+    @Column(length = 100)
+    private String myRole;
+
+    /** 선택: 결과물 링크 (사진·깃허브·배포 주소 등) */
+    @Column(length = 500)
+    private String resultUrl;
+
+    /** 선택: 배운 점 */
+    @Column(columnDefinition = "TEXT")
+    private String learned;
 
     @Column(columnDefinition = "TEXT")
     private String aiSummary;
@@ -57,15 +76,57 @@ public class Post {
     @UpdateTimestamp
     private LocalDateTime updatedAt;
 
-    public Post(Long userId, Category category, String title, String content) {
+    public Post(Long userId, Category category, String title, String content, boolean achieved,
+                PostVisibility visibility, String myRole, String resultUrl, String learned) {
         this.userId = userId;
         this.category = category;
         this.title = title;
         this.content = content;
+        this.achieved = achieved;
+        this.visibility = (visibility == null) ? PostVisibility.PUBLIC : visibility;
+        this.myRole = myRole;
+        this.resultUrl = resultUrl;
+        this.learned = learned;
     }
 
     public boolean isWrittenBy(Long userId) {
         return this.userId.equals(userId);
+    }
+
+    /** 이 사람이 볼 수 있는 글인지. 비공개 글은 글쓴이만 */
+    public boolean isVisibleTo(Long viewerId) {
+        return visibility == PostVisibility.PUBLIC || isWrittenBy(viewerId);
+    }
+
+    /**
+     * null로 들어온 값은 바꾸지 않는다 (PATCH).
+     * 선택 칸(myRole, resultUrl, learned)은 빈 문자열("")을 보내면 지운다.
+     * 카테고리·수상 여부는 이미 받은 오브젝트와 묶여 있어서 바꾸지 않는다.
+     */
+    public void update(String title, String content, PostVisibility visibility,
+                       String myRole, String resultUrl, String learned) {
+        if (title != null) {
+            this.title = title;
+        }
+        if (content != null) {
+            this.content = content;
+        }
+        if (visibility != null) {
+            this.visibility = visibility;
+        }
+        if (myRole != null) {
+            this.myRole = blankToNull(myRole);
+        }
+        if (resultUrl != null) {
+            this.resultUrl = blankToNull(resultUrl);
+        }
+        if (learned != null) {
+            this.learned = blankToNull(learned);
+        }
+    }
+
+    private static String blankToNull(String value) {
+        return value.isBlank() ? null : value;
     }
 
     public enum AiStatus {
