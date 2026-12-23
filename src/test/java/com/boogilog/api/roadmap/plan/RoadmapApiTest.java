@@ -53,6 +53,18 @@ class RoadmapApiTest {
     }
 
     @Test
+    @DisplayName("교육과정 자료가 없는 트랙이 있으면 dataStatus 가 UNSUPPORTED 이고 준비 중이라고 알린다")
+    void unsupportedTrack() throws Exception {
+        create(1, "{\"title\": \"준비 중 트랙\", \"track1Id\": \"T038\", \"track2Id\": \"T028\"}")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.dataStatus").value("UNSUPPORTED"))
+                .andExpect(jsonPath("$.tracks[0].dataStatus").value("SUPPORTED"))
+                .andExpect(jsonPath("$.tracks[1].name").value("인테리어디자인트랙"))
+                .andExpect(jsonPath("$.tracks[1].dataStatus").value("UNSUPPORTED"))
+                .andExpect(jsonPath("$.warnings[0]").value("인테리어디자인트랙은 아직 준비 중이라 전공 과목을 채우지 못했어요"));
+    }
+
+    @Test
     @DisplayName("추천 로드맵: 들은 과목 + 남은 전필 + 빈칸으로 1-1 ~ 4-2 를 채운다")
     void createRecommended() throws Exception {
         create(1, "{\"title\": \"웹하는 부기의 4년 로드맵\", \"postgradPlan\": \"백엔드 개발자\"}")
@@ -72,6 +84,7 @@ class RoadmapApiTest {
                 // 학기당 18학점 넘는 학기 없음
                 .andExpect(jsonPath("$.semesters[*].credits", everyItem(org.hamcrest.Matchers.lessThanOrEqualTo(18.0))))
                 .andExpect(jsonPath("$.warnings", hasSize(0)))
+                .andExpect(jsonPath("$.dataStatus").value("SUPPORTED"))
                 .andExpect(jsonPath("$.shortfalls", hasSize(0)));   // 이대로 들으면 졸업요건 다 채움
     }
 

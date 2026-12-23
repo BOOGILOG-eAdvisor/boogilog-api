@@ -1,6 +1,8 @@
 package com.boogilog.api.roadmap.recommend;
 
 import com.boogilog.api.common.ApiException;
+import com.boogilog.api.roadmap.career.CareerSuggester;
+import com.boogilog.api.roadmap.career.TrackCareerCatalog;
 import com.boogilog.api.roadmap.completion.CourseCompletion;
 import com.boogilog.api.roadmap.completion.CourseCompletionRepository;
 import com.boogilog.api.roadmap.completion.CourseCompletionService;
@@ -15,6 +17,7 @@ import com.boogilog.api.roadmap.school.AcademicUnit;
 import com.boogilog.api.roadmap.school.AcademicUnitRepository;
 import com.boogilog.api.roadmap.school.CurriculumCourse;
 import com.boogilog.api.roadmap.school.CurriculumCourseRepository;
+import com.boogilog.api.roadmap.school.DataStatus;
 import com.boogilog.api.roadmap.senior.SeniorService;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -34,11 +37,14 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class TrackRecommendationService {
 
+    private static final int SENIORS_PER_TRACK = 3;
+
     private final AcademicUnitRepository unitRepository;
     private final CurriculumCourseRepository curriculumRepository;
     private final CourseCompletionRepository completionRepository;
     private final CourseCompletionService completionService;
     private final SeniorService seniorService;
+    private final TrackCareerCatalog careerCatalog;
 
     @Transactional(readOnly = true)
     public TrackRecommendationResponse recommend(Long userId, TrackRecommendationRequest req) {
@@ -53,17 +59,43 @@ public class TrackRecommendationService {
                 req.assessment() == null ? null : req.assessment().topJobs(), candidates, TrackProfile.DEFAULTS);
 
         TrackRecommendationResponse.Combination combination = TrackScorer.combine(byGrades, byCareer);
-        return new TrackRecommendationResponse(byGrades, byCareer, combination, seniors(userId, req, combination));
+        return new TrackRecommendationResponse(byGrades, byCareer, combination, seniors(userId, req, combination),
+                preparing(req));
     }
 
-    /** 추천한 1·2트랙에서 진로가 비슷한 선배 (트랙마다 최대 3명, 로드맵을 공개한 선배만) */
+    /**
+     * 희망 진로·관심사와 맞지만 교육과정 자료가 아직 없는 트랙. 로드맵을 못 만드니 추천과 섞지 않고 따로 준다.
+     * 학과는 고를 수 있는 트랙이 아니라서 입학한 학과일 때만 넣는다.
+     */
+    private List<Item> preparing(TrackRecommendationRequest req) {
+        Set<String> supported = new HashSet<>(curriculumRepository.findUnitIdsWithCurriculum());
+        Map<String, String> names = unitRepository.findAll().stream()
+                .filter(u -> !supported.contains(u.getUnitId()))
+                .filter(u -> "트랙".equals(u.getUnitType()) || u.getUnitId().equals(req.admissionUnitId()))
+                .collect(Collectors.toMap(AcademicUnit::getUnitId, AcademicUnit::getDisplayName));
+        List<String> keywords = new ArrayList<>();
+        if (req.careerCategory() != null) {
+            keywords.addAll(List.of(req.careerCategory().split("[·,/]+")));
+        }
+        if (req.interests() != null) {
+            keywords.addAll(req.interests());
+        }
+        return CareerSuggester.bestPerTrack(careerCatalog.all(), names, keywords,
+                        req.assessment() == null ? null : req.assessment().topJobs()).stream()
+                .limit(TrackScorer.MAX_ITEMS)
+                .map(s -> new Item(s.unitId(), s.unitName(), s.score(), s.reason(), DataStatus.UNSUPPORTED))
+                .toList();
+    }
+
+    /** 추천한 1·2트랙에서 진로가 비슷한 선배 (트랙마다 최대 3명, 미니홈피를 공개한 선배만) */
     private List<Senior> seniors(Long userId, TrackRecommendationRequest req,
                                  TrackRecommendationResponse.Combination combination) {
         String interests = req.interests() == null ? null : String.join(",", req.interests());
         List<Senior> result = new ArrayList<>();
         Set<Long> seen = new HashSet<>();
         Stream.of(combination.track1(), combination.track2()).filter(Objects::nonNull).forEach(track ->
-                seniorService.recommend(userId, Set.of(track.unitId()), req.careerCategory(), interests).stream()
+                seniorService.recommend(userId, Set.of(track.unitId()), req.careerCategory(), interests,
+                                SENIORS_PER_TRACK).stream()
                         .filter(s -> seen.add(s.userId()))
                         .forEach(s -> result.add(new Senior(s.userId(), s.displayName(), track.unitId()))));
         return result;

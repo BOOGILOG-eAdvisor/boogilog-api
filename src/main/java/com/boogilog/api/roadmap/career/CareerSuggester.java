@@ -45,6 +45,21 @@ public final class CareerSuggester {
     /** trackNames 에 없는 트랙의 진로는 보지 않는다 */
     public static List<Suggestion> suggest(List<TrackCareer> careers, Map<String, String> trackNames,
                                            List<String> keywords, List<String> topJobs) {
+        // 같은 진로가 여러 트랙에 있으면 점수가 가장 높은 하나만
+        Set<String> seen = new HashSet<>();
+        return ranked(careers, trackNames, keywords, topJobs).stream().filter(s -> seen.add(compact(s.career())))
+                .limit(MAX_SUGGESTIONS).toList();
+    }
+
+    /** 트랙마다 가장 잘 맞는 진로 하나씩, 점수순 */
+    public static List<Suggestion> bestPerTrack(List<TrackCareer> careers, Map<String, String> trackNames,
+                                                List<String> keywords, List<String> topJobs) {
+        Set<String> seen = new HashSet<>();
+        return ranked(careers, trackNames, keywords, topJobs).stream().filter(s -> seen.add(s.unitId())).toList();
+    }
+
+    private static List<Suggestion> ranked(List<TrackCareer> careers, Map<String, String> trackNames,
+                                           List<String> keywords, List<String> topJobs) {
         List<String> words = clean(keywords);
         List<String> jobs = clean(topJobs);
         List<Scored> scored = new ArrayList<>();
@@ -59,10 +74,7 @@ public final class CareerSuggester {
         }
         scored.sort(Comparator.comparingInt((Scored s) -> s.suggestion().score()).reversed()
                 .thenComparingInt(Scored::priority));
-        // 같은 진로가 여러 트랙에 있으면 점수가 가장 높은 하나만
-        Set<String> seen = new HashSet<>();
-        return scored.stream().map(Scored::suggestion).filter(s -> seen.add(compact(s.career())))
-                .limit(MAX_SUGGESTIONS).toList();
+        return scored.stream().map(Scored::suggestion).toList();
     }
 
     /** 가이드북이 직업 대신 "…산업 분야", "…창업 인재"라고 적은 것은 진로로 추천하지 않는다 (목록에는 나옴) */

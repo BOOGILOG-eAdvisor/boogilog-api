@@ -158,7 +158,22 @@ class RoadmapApiTest {
                 .andExpect(jsonPath("$.combination.type").value("COMBINE"))
                 .andExpect(jsonPath("$.combination.track1.unitId").value("T030"))
                 .andExpect(jsonPath("$.combination.track2.unitId").value("T038"))
-                .andExpect(jsonPath("$.seniors[0].unitId").value("T030"));
+                .andExpect(jsonPath("$.seniors[0].unitId").value("T030"))
+                .andExpect(jsonPath("$.byCareer[0].dataStatus").value("SUPPORTED"))
+                .andExpect(jsonPath("$.preparing[*].unitId", not(hasItem("T030"))));
+    }
+
+    @Test
+    @DisplayName("교육과정 자료가 없는 트랙은 추천과 섞지 않고 preparing 에 UNSUPPORTED 로 따로 준다")
+    void preparingTracks() throws Exception {
+        // 인테리어디자인트랙은 교육과정 자료가 없다
+        mvc.perform(post("/recommendations/tracks").contentType(MediaType.APPLICATION_JSON)
+                        .content("{ \"careerCategory\": \"인테리어\" }"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.preparing[0].unitId").value("T028"))
+                .andExpect(jsonPath("$.preparing[0].dataStatus").value("UNSUPPORTED"))
+                .andExpect(jsonPath("$.byCareer[*].unitId", not(hasItem("T028"))));
+        mvc.perform(get("/units")).andExpect(jsonPath("$[?(@.unitId=='T028')].dataStatus").value("UNSUPPORTED"));
     }
 
     @Test

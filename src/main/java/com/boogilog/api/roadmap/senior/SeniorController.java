@@ -16,12 +16,13 @@ public class SeniorController {
 
     private final SeniorService service;
 
-    /** GET /seniors?unitId=T038&career=백엔드 : 비우면 내 1·2트랙과 내 희망 진로로 찾는다 */
+    /** GET /seniors?limit=6 : 내 1·2트랙과 내 희망 진로로 찾는다. unitId·career 를 넣으면 그 기준으로 */
     @GetMapping("/seniors")
     public List<SeniorResponse> seniors(@RequestHeader(value = "X-User-Id", required = false) Long userId,
                                         @RequestParam(required = false) String unitId,
-                                        @RequestParam(required = false) String career) {
-        return service.recommend(userId, unitId, career);
+                                        @RequestParam(required = false) String career,
+                                        @RequestParam(defaultValue = "6") int limit) {
+        return service.recommend(userId, unitId, career, limit);
     }
 
     /** GET /users/{userId}/roadmap : 공개 설정이 FORK 인 선배의 대표 로드맵 */

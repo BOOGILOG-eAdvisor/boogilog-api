@@ -10,6 +10,7 @@ import com.boogilog.api.roadmap.graduation.GraduationGapChecker;
 import com.boogilog.api.roadmap.graduation.GraduationRuleSet;
 import com.boogilog.api.roadmap.graduation.Term;
 import com.boogilog.api.roadmap.graduation.TrackCurriculum;
+import com.boogilog.api.roadmap.recommend.Josa;
 import com.boogilog.api.roadmap.school.CurriculumCourse;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -176,7 +177,9 @@ public final class InitialRoadmapPlanner {
                 electiveNeed -= cc.getCredits().doubleValue();
             }
             if (electiveNeed > 0) {
-                warnings.add(t.name() + " 교육과정 과목만으로는 " + (int) electiveNeed + "학점이 모자라요");
+                warnings.add(t.byCode().isEmpty()
+                        ? Josa.attach(t.name(), "은", "는") + " 아직 준비 중이라 전공 과목을 채우지 못했어요"
+                        : t.name() + " 교육과정 과목만으로는 " + (int) electiveNeed + "학점이 모자라요");
             }
         }
 

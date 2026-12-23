@@ -40,7 +40,8 @@ public class AcademicSummaryService {
     @Transactional(readOnly = true)
     public AcademicSummaryResponse summarize(Long userId) {
         StudentProfile profile = profileRepository.findById(userId)
-                .orElseThrow(() -> ApiException.notFound("학적 정보를 찾을 수 없어요. 프로필을 먼저 입력해 주세요"));
+                .orElseThrow(() -> ApiException.notFound("PROFILE_NOT_FOUND",
+                        "학적 정보를 찾을 수 없어요. 프로필을 먼저 입력해 주세요"));
         List<StudentTrack> myTracks = trackRepository.findByUserIdOrderByTrackSlot(userId);
         List<String> notes = new ArrayList<>();
 
