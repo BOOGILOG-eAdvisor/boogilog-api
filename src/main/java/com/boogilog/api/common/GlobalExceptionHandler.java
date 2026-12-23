@@ -3,28 +3,36 @@ package com.boogilog.api.common;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 /**
- * 예외를 {"message": "..."} 모양의 응답으로 바꿔 준다.
+ * 모든 에러를 { "code": "...", "message": "..." } 모양으로 응답한다. (API 명세 v0.1)
  */
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<Map<String, String>> handleApi(ApiException e) {
-        return ResponseEntity.status(e.getStatus()).body(Map.of("message", e.getMessage()));
+        return body(e.getStatus(), e.getCode(), e.getMessage());
     }
 
-    /** @Valid 검사에 걸렸을 때 (예: 제목이 비어 있음) */
-    @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<Map<String, String>> handleValidation(MethodArgumentNotValidException e) {
-        String message = e.getBindingResult().getFieldErrors().stream()
-                .findFirst()
-                .map(err -> err.getField() + ": " + err.getDefaultMessage())
-                .orElse("입력값을 확인해 주세요");
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("message", message));
+    /** 필수 값 빠짐, 글자 수 초과, 잘못된 JSON·카테고리 값 */
+    @ExceptionHandler({MethodArgumentNotValidException.class, HttpMessageNotReadableException.class})
+    public ResponseEntity<Map<String, String>> handleInvalid(Exception e) {
+        return body(HttpStatus.BAD_REQUEST, "INVALID_INPUT", "입력값을 확인해 주세요");
+    }
+
+    /** 로그인이 붙기 전까지는 X-User-Id 헤더가 없으면 로그인 안 한 것으로 본다 */
+    @ExceptionHandler(MissingRequestHeaderException.class)
+    public ResponseEntity<Map<String, String>> handleNoUser(MissingRequestHeaderException e) {
+        return body(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "로그인이 필요해요");
+    }
+
+    private ResponseEntity<Map<String, String>> body(HttpStatus status, String code, String message) {
+        return ResponseEntity.status(status).body(Map.of("code", code, "message", message));
     }
 }
