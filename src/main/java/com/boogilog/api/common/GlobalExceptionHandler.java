@@ -26,7 +26,7 @@ public class GlobalExceptionHandler {
         return body(HttpStatus.BAD_REQUEST, "INVALID_INPUT", "입력값을 확인해 주세요");
     }
 
-    /** 로그인이 붙기 전까지는 X-User-Id 헤더가 없으면 로그인 안 한 것으로 본다 */
+    /** 로그인 토큰이 없거나 틀리면 X-User-Id가 비어서 여기로 온다 (LoginUserFilter) */
     @ExceptionHandler(MissingRequestHeaderException.class)
     public ResponseEntity<Map<String, String>> handleNoUser(MissingRequestHeaderException e) {
         return body(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "로그인이 필요해요");

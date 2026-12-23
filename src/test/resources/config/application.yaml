@@ -1,0 +1,5 @@
+# 자동 테스트에서만 쓰는 설정 (main의 application.yaml 위에 덧붙는다)
+# 테스트 코드가 X-User-Id 헤더로 사용자를 정할 수 있게 한다. 실제 서버에는 이 값을 넣지 않는다.
+boogilog:
+  auth:
+    trust-user-header: true
