@@ -17,6 +17,7 @@ import com.boogilog.api.roadmap.school.CurriculumCourse;
 import com.boogilog.api.roadmap.school.CurriculumCourseRepository;
 import com.boogilog.api.roadmap.senior.SeniorService;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -29,7 +30,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 1학년 트랙 추천. 후보는 교육과정 데이터가 들어 있는 트랙만. */
+/** 1학년 트랙 추천. 후보는 교육과정 데이터가 들어 있는 트랙과, 학과로 입학했으면 자기 학과. */
 @Service
 @RequiredArgsConstructor
 public class TrackRecommendationService {
@@ -45,7 +46,7 @@ public class TrackRecommendationService {
         if (req.admissionUnitId() != null && !unitRepository.existsById(req.admissionUnitId())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "입학 학과를 찾을 수 없어요");
         }
-        List<TrackCurriculum> candidates = candidates();
+        List<TrackCurriculum> candidates = candidates(req.admissionUnitId());
 
         List<GradedCourse> graded = gradedCourses(userId, req);
         List<Item> byGrades = TrackScorer.byGrades(graded, candidates);
@@ -69,15 +70,17 @@ public class TrackRecommendationService {
         return result;
     }
 
-    private List<TrackCurriculum> candidates() {
+    /** 학과·전공(예: AI응용학과, 발레전공)은 입학할 때 정해져서 트랙처럼 고를 수 없다 → 자기 학과만 후보에 넣는다 */
+    private List<TrackCurriculum> candidates(String admissionUnitId) {
         Map<String, List<CurriculumCourse>> byUnit = curriculumRepository
                 .findByAcademicUnitIdIn(curriculumRepository.findUnitIdsWithCurriculum()).stream()
                 .collect(Collectors.groupingBy(CurriculumCourse::getAcademicUnitId));
         List<TrackCurriculum> result = new ArrayList<>();
-        byUnit.keySet().stream().sorted().forEach(unitId -> {
-            String name = unitRepository.findById(unitId).map(AcademicUnit::getDisplayName).orElse(unitId);
-            result.add(TrackCurriculum.of(unitId, name, byUnit.get(unitId)));
-        });
+        unitRepository.findAllById(byUnit.keySet()).stream()
+                .filter(u -> u.isTrack() || u.getUnitId().equals(admissionUnitId))
+                .sorted(Comparator.comparing(AcademicUnit::getUnitId))
+                .forEach(u -> result.add(
+                        TrackCurriculum.of(u.getUnitId(), u.getDisplayName(), byUnit.get(u.getUnitId()))));
         return result;
     }
 

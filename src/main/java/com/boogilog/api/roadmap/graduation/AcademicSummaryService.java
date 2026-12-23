@@ -44,8 +44,8 @@ public class AcademicSummaryService {
         List<StudentTrack> myTracks = trackRepository.findByUserIdOrderByTrackSlot(userId);
         List<String> notes = new ArrayList<>();
 
-        List<TrackCurriculum> tracks = trackLoader.load(
-                myTracks.stream().map(StudentTrack::getAcademicUnitId).toList());
+        List<String> trackIds = myTracks.stream().map(StudentTrack::getAcademicUnitId).toList();
+        List<TrackCurriculum> tracks = trackLoader.load(trackIds);
         for (TrackCurriculum t : tracks) {
             if (t.byCode().isEmpty()) {
                 notes.add(t.name() + " 교육과정 데이터가 아직 없어 이 트랙 과목은 '미분류 전공'으로 셌어요");
@@ -55,7 +55,7 @@ public class AcademicSummaryService {
             notes.add("1·2트랙을 아직 고르지 않아 전공 학점을 트랙별로 나누지 못했어요");
         }
 
-        String completionType = tracks.size() >= 2 ? DOUBLE_TRACK : null;
+        String completionType = trackLoader.completionType(trackIds);
         List<GraduationRequirement> all = requirementRepository.findAll();
         GraduationRuleSet rules = GraduationRuleSet.from(all, profile.getAdmissionYear(),
                 profile.getAdmissionUnitId(), completionType);

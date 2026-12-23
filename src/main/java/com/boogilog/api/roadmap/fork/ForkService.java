@@ -71,10 +71,11 @@ public class ForkService {
         StudentProfile profile = profileRepository.findById(userId)
                 .orElseThrow(() -> ApiException.notFound("학적 정보를 찾을 수 없어요. 프로필을 먼저 입력해 주세요"));
         int admissionYear = profile.getAdmissionYear();
-        List<TrackCurriculum> tracks = trackLoader.load(trackRepository.findByUserIdOrderByTrackSlot(userId).stream()
-                .map(StudentTrack::getAcademicUnitId).toList());
+        List<String> trackIds = trackRepository.findByUserIdOrderByTrackSlot(userId).stream()
+                .map(StudentTrack::getAcademicUnitId).toList();
+        List<TrackCurriculum> tracks = trackLoader.load(trackIds);
         GraduationRuleSet rules = GraduationRuleSet.from(requirementRepository.findAll(), admissionYear,
-                profile.getAdmissionUnitId(), tracks.size() >= 2 ? RequirementKey.DOUBLE_TRACK : null);
+                profile.getAdmissionUnitId(), trackLoader.completionType(trackIds));
         List<CourseCompletion> completions =
                 completionRepository.findByUserIdOrderByAcademicYearAscSemesterAscIdAsc(userId);
         Term current = Term.of(LocalDate.now(clock));

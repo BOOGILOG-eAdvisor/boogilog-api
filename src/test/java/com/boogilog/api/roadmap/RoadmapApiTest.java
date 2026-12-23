@@ -154,7 +154,7 @@ class RoadmapApiTest {
                 .andExpect(jsonPath("$.byGrades[0].score").value(62))
                 .andExpect(jsonPath("$.byGrades[0].reason").value("논리적 사고와 프로그래밍 B+ 등 관련 과목 2개 평균 B0"))
                 .andExpect(jsonPath("$.byCareer[0].unitId").value("T030"))
-                .andExpect(jsonPath("$.byCareer[0].score").value(90))
+                .andExpect(jsonPath("$.byCareer[0].score").value(80))
                 .andExpect(jsonPath("$.combination.type").value("COMBINE"))
                 .andExpect(jsonPath("$.combination.track1.unitId").value("T030"))
                 .andExpect(jsonPath("$.combination.track2.unitId").value("T038"))
@@ -171,10 +171,12 @@ class RoadmapApiTest {
                                   "grades": [ { "courseCode": "CTE0001", "grade": "A+" } ] }
                                 """))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.byGrades[0].unitId").value("T036"))
+                // 컴퓨터프로그래밍은 모바일·빅데이터 공통 전공기초라 성적은 공동 1등
+                .andExpect(jsonPath("$.byGrades[*].unitId", hasItem("T036")))
                 .andExpect(jsonPath("$.byGrades[0].reason").value("컴퓨터프로그래밍 A+"))
                 .andExpect(jsonPath("$.byCareer[0].unitId").value("T036"))
-                .andExpect(jsonPath("$.combination.type").value("SAME"));
+                .andExpect(jsonPath("$.combination.type").value("SAME"))
+                .andExpect(jsonPath("$.combination.track1.unitId").value("T036"));
         mvc.perform(post("/recommendations/tracks").contentType(MediaType.APPLICATION_JSON)
                         .content("{ \"admissionUnitId\": \"NOPE\" }"))
                 .andExpect(status().isBadRequest());

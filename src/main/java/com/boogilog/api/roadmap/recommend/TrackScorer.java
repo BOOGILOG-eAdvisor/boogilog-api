@@ -33,7 +33,7 @@ import java.util.Optional;
  *
  * [조합]
  *   잘하는 1등과 되고 싶은 1등이 다르면 "되고 싶은 트랙 = 1트랙, 잘하는 트랙 = 2트랙" 조합을 제안.
- *   같으면 그 트랙을 1트랙으로, 두 점수 평균이 가장 높은 다른 트랙을 2트랙으로 제안.
+ *   성적 공동 1등 안에 되고 싶은 1등이 있으면 같은 것으로 본다. 같으면 그 트랙을 1트랙으로, 두 점수 평균이 가장 높은 다른 트랙을 2트랙으로 제안.
  */
 public final class TrackScorer {
 
@@ -175,6 +175,9 @@ public final class TrackScorer {
             return new Combination("GRADES_ONLY", ref(g), second,
                     "희망 진로를 입력하면 '되고 싶은 트랙'도 같이 볼 수 있어요");
         }
+        // 여러 트랙이 성적 공동 1등이면(예: 컴퓨터공학부 공통 과목만 들었을 때) 되고 싶은 트랙을 1등으로 본다
+        g = byGrades.stream().filter(i -> i.score() == byGrades.get(0).score() && i.unitId().equals(c.unitId()))
+                .findFirst().orElse(g);
         if (g.unitId().equals(c.unitId())) {
             TrackRef second = bestOther(byGrades, byCareer, g.unitId());
             String msg = "잘하는 트랙과 되고 싶은 트랙이 모두 " + Josa.attach(g.name(), "이에요", "예요");

@@ -21,6 +21,9 @@ public final class RequirementKey {
     /** 융합전공Ⅰ = 1·2트랙 각각 39학점 */
     public static final String DOUBLE_TRACK = "융합전공Ⅰ";
 
+    /** 심화전공 = 학과·전공 하나만 78학점 */
+    public static final String SINGLE_MAJOR = "심화전공";
+
     private RequirementKey() {
     }
 }
