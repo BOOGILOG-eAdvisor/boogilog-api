@@ -17,3 +17,8 @@ spring:
   h2:
     console:
       enabled: false
+
+boogilog:
+  auth:
+    # MySQL(배포) 프로필은 기본값 없음: JWT_SECRET 환경변수가 없으면 서버가 안 켜진다
+    secret: ${JWT_SECRET}

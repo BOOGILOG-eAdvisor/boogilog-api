@@ -683,22 +683,22 @@ INSERT INTO program_completions (id, user_id, program_id, program_name_snapshot,
   (363, 7, 'EX0149', '2026학년도 2학기 진로탐색학점제 특강', 2026, 2, 10.0, '2026-12-10', '2026-12-11 12:00:00');
 
 INSERT INTO users (id, email, password_hash, display_name, role, synthetic, created_at, updated_at) VALUES
-  (1, 'demo1@example.com', '-', '웹하는 부기', 'STUDENT', TRUE, '2025-03-02 12:00:00', '2026-12-20 12:00:00'),
-  (2, 'demo2@example.com', '-', '서버 짓는 선배', 'STUDENT', TRUE, '2023-03-02 12:00:00', '2026-12-20 12:00:00'),
-  (3, 'demo3@example.com', '-', '화면 그리는 선배', 'STUDENT', TRUE, '2023-03-02 12:00:00', '2026-12-20 12:00:00'),
-  (4, 'demo4@example.com', '-', '모델 키우는 선배', 'STUDENT', TRUE, '2023-03-02 12:00:00', '2026-12-20 12:00:00'),
-  (5, 'demo5@example.com', '-', '해커 잡는 선배', 'STUDENT', TRUE, '2023-03-02 12:00:00', '2026-12-20 12:00:00'),
-  (6, 'demo6@example.com', '-', '앱 만드는 선배', 'STUDENT', TRUE, '2024-03-02 12:00:00', '2026-12-20 12:00:00'),
-  (8, 'demo8@example.com', '-', '토슈즈 신은 선배', 'STUDENT', TRUE, '2023-03-02 12:00:00', '2026-12-20 12:00:00'),
-  (9, 'demo9@example.com', '-', '한국어 가르치는 선배', 'STUDENT', TRUE, '2023-03-02 12:00:00', '2026-12-20 12:00:00'),
-  (10, 'demo10@example.com', '-', '차트 읽는 선배', 'STUDENT', TRUE, '2023-03-02 12:00:00', '2026-12-20 12:00:00'),
-  (11, 'demo11@example.com', '-', '정책 쓰는 선배', 'STUDENT', TRUE, '2024-03-02 12:00:00', '2026-12-20 12:00:00'),
-  (12, 'demo12@example.com', '-', '옷 짓는 선배', 'STUDENT', TRUE, '2023-03-02 12:00:00', '2026-12-20 12:00:00'),
-  (13, 'demo13@example.com', '-', '캐릭터 그리는 선배', 'STUDENT', TRUE, '2024-03-02 12:00:00', '2026-12-20 12:00:00'),
-  (14, 'demo14@example.com', '-', '이야기 짓는 선배', 'STUDENT', TRUE, '2023-03-02 12:00:00', '2026-12-20 12:00:00'),
-  (15, 'demo15@example.com', '-', '메뉴 만드는 선배', 'STUDENT', TRUE, '2023-03-02 12:00:00', '2026-12-20 12:00:00'),
-  (16, 'demo16@example.com', '-', '카메라 든 선배', 'STUDENT', TRUE, '2024-03-02 12:00:00', '2026-12-20 12:00:00'),
-  (7, 'demo7@example.com', '-', '새내기 부기', 'STUDENT', TRUE, '2026-03-02 12:00:00', '2026-12-20 12:00:00');
+  (1, 'demo1@example.com', '$2b$10$8IndLJ1UX2bz/guTzkgSLegl.2O8V2N5Yjh7GuBmIcINFcS4ojq1u', '웹하는 부기', 'STUDENT', TRUE, '2025-03-02 12:00:00', '2026-12-20 12:00:00'),
+  (2, 'demo2@example.com', '$2b$10$8IndLJ1UX2bz/guTzkgSLegl.2O8V2N5Yjh7GuBmIcINFcS4ojq1u', '서버 짓는 선배', 'STUDENT', TRUE, '2023-03-02 12:00:00', '2026-12-20 12:00:00'),
+  (3, 'demo3@example.com', '$2b$10$8IndLJ1UX2bz/guTzkgSLegl.2O8V2N5Yjh7GuBmIcINFcS4ojq1u', '화면 그리는 선배', 'STUDENT', TRUE, '2023-03-02 12:00:00', '2026-12-20 12:00:00'),
+  (4, 'demo4@example.com', '$2b$10$8IndLJ1UX2bz/guTzkgSLegl.2O8V2N5Yjh7GuBmIcINFcS4ojq1u', '모델 키우는 선배', 'STUDENT', TRUE, '2023-03-02 12:00:00', '2026-12-20 12:00:00'),
+  (5, 'demo5@example.com', '$2b$10$8IndLJ1UX2bz/guTzkgSLegl.2O8V2N5Yjh7GuBmIcINFcS4ojq1u', '해커 잡는 선배', 'STUDENT', TRUE, '2023-03-02 12:00:00', '2026-12-20 12:00:00'),
+  (6, 'demo6@example.com', '$2b$10$8IndLJ1UX2bz/guTzkgSLegl.2O8V2N5Yjh7GuBmIcINFcS4ojq1u', '앱 만드는 선배', 'STUDENT', TRUE, '2024-03-02 12:00:00', '2026-12-20 12:00:00'),
+  (8, 'demo8@example.com', '$2b$10$8IndLJ1UX2bz/guTzkgSLegl.2O8V2N5Yjh7GuBmIcINFcS4ojq1u', '토슈즈 신은 선배', 'STUDENT', TRUE, '2023-03-02 12:00:00', '2026-12-20 12:00:00'),
+  (9, 'demo9@example.com', '$2b$10$8IndLJ1UX2bz/guTzkgSLegl.2O8V2N5Yjh7GuBmIcINFcS4ojq1u', '한국어 가르치는 선배', 'STUDENT', TRUE, '2023-03-02 12:00:00', '2026-12-20 12:00:00'),
+  (10, 'demo10@example.com', '$2b$10$8IndLJ1UX2bz/guTzkgSLegl.2O8V2N5Yjh7GuBmIcINFcS4ojq1u', '차트 읽는 선배', 'STUDENT', TRUE, '2023-03-02 12:00:00', '2026-12-20 12:00:00'),
+  (11, 'demo11@example.com', '$2b$10$8IndLJ1UX2bz/guTzkgSLegl.2O8V2N5Yjh7GuBmIcINFcS4ojq1u', '정책 쓰는 선배', 'STUDENT', TRUE, '2024-03-02 12:00:00', '2026-12-20 12:00:00'),
+  (12, 'demo12@example.com', '$2b$10$8IndLJ1UX2bz/guTzkgSLegl.2O8V2N5Yjh7GuBmIcINFcS4ojq1u', '옷 짓는 선배', 'STUDENT', TRUE, '2023-03-02 12:00:00', '2026-12-20 12:00:00'),
+  (13, 'demo13@example.com', '$2b$10$8IndLJ1UX2bz/guTzkgSLegl.2O8V2N5Yjh7GuBmIcINFcS4ojq1u', '캐릭터 그리는 선배', 'STUDENT', TRUE, '2024-03-02 12:00:00', '2026-12-20 12:00:00'),
+  (14, 'demo14@example.com', '$2b$10$8IndLJ1UX2bz/guTzkgSLegl.2O8V2N5Yjh7GuBmIcINFcS4ojq1u', '이야기 짓는 선배', 'STUDENT', TRUE, '2023-03-02 12:00:00', '2026-12-20 12:00:00'),
+  (15, 'demo15@example.com', '$2b$10$8IndLJ1UX2bz/guTzkgSLegl.2O8V2N5Yjh7GuBmIcINFcS4ojq1u', '메뉴 만드는 선배', 'STUDENT', TRUE, '2023-03-02 12:00:00', '2026-12-20 12:00:00'),
+  (16, 'demo16@example.com', '$2b$10$8IndLJ1UX2bz/guTzkgSLegl.2O8V2N5Yjh7GuBmIcINFcS4ojq1u', '카메라 든 선배', 'STUDENT', TRUE, '2024-03-02 12:00:00', '2026-12-20 12:00:00'),
+  (7, 'demo7@example.com', '$2b$10$8IndLJ1UX2bz/guTzkgSLegl.2O8V2N5Yjh7GuBmIcINFcS4ojq1u', '새내기 부기', 'STUDENT', TRUE, '2026-03-02 12:00:00', '2026-12-20 12:00:00');
 
 INSERT INTO user_privacy_settings (user_id, visibility, show_student_number, show_course_completions, show_program_points, updated_at) VALUES
   (1, 'HOMEPAGE', FALSE, FALSE, TRUE, '2026-12-20 12:00:00'),
