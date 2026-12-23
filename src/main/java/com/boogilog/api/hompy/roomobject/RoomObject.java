@@ -20,7 +20,7 @@ import org.hibernate.annotations.CreationTimestamp;
 
 /**
  * 사용자가 받은 미니룸 오브젝트 하나.
- * x, y는 2주차 배치 좌표 저장 단계에서 쓴다. 지금은 null.
+ * x, y는 방 안 위치. 사용자가 옮기기 전에는 null (프론트가 기본 자리에 둔다).
  */
 @Entity
 @Table(name = "room_objects")
@@ -63,5 +63,10 @@ public class RoomObject {
 
     public void linkTo(Post post) {
         this.post = post;
+    }
+
+    public void moveTo(int x, int y) {
+        this.x = x;
+        this.y = y;
     }
 }

@@ -10,6 +10,11 @@ public record PostResponse(
         String categoryLabel,
         String title,
         String content,
+        boolean achieved,
+        String visibility,
+        String myRole,
+        String resultUrl,
+        String learned,
         String aiSummary,
         LocalDateTime createdAt
 ) {
@@ -21,6 +26,11 @@ public record PostResponse(
                 post.getCategory().getLabel(),
                 post.getTitle(),
                 post.getContent(),
+                post.isAchieved(),
+                post.getVisibility().name(),
+                post.getMyRole(),
+                post.getResultUrl(),
+                post.getLearned(),
                 post.getAiSummary(),
                 post.getCreatedAt()
         );
