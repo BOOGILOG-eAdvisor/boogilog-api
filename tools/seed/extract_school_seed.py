@@ -7,7 +7,7 @@ boogilog-data 의 원본 엑셀과 demo_seed SQL에서 로드맵 엔진 테스�
 - 학과·트랙 65개 전체, 교육과정은 TRACKS 에 적은 트랙만 넣는다.
 - 졸업요건(graduation_requirements)은 아래 REQUIREMENTS 에 손으로 옮겨 적은 값이다.
   공식 홈페이지 본문에서 확인된 기본 규칙만 VERIFIED, 나머지는 PENDING.
-- 시연용 가상 학생은 DEMO_USERS 에 적은 id 만 가져온다.
+- 사용자 표시용 시드는 1~16번 전체를 가져오고, 로드맵 관련 시드는 DEMO_USERS 로 제한한다.
 """
 import re
 import sys
@@ -17,6 +17,7 @@ import openpyxl
 
 TRACKS = ["T038", "T036", "T030"]  # 웹공학, 빅데이터, 게임그래픽디자인
 DEMO_USERS = {1, 2, 3, 6, 7, 13}  # 1·7 은 후배, 나머지는 위 트랙을 듣는 선배
+DISPLAY_USERS = set(range(1, 17))  # 미니홈피 소유자 이름 표시용 가상 계정
 DEMO_ROADMAPS = {2, 3, 6, 12}  # 선배들의 대표 로드맵 (Fork 원본). 1·7 은 시연 때 직접 만든다
 
 # (unit, from, to, completion_type, key, op, value, unit, sheet, row, status, note)
@@ -126,7 +127,7 @@ def main(data_repo):
     demo_rows(sql, "course_completions", 1)
     demo_rows(sql, "program_completions", 1)
     # 비밀번호 해시는 옮기지 않는다 (이 시드로는 로그인 못 함)
-    demo_rows(sql, "users", 0, override={2: "'-'"})
+    demo_rows(sql, "users", 0, keys=DISPLAY_USERS, override={2: "'-'"})
     demo_rows(sql, "user_privacy_settings", 0)
     demo_rows(sql, "homepage_likes", 1)
     demo_rows(sql, "homepage_visits", 1)
