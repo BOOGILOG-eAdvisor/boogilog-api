@@ -3,6 +3,7 @@ package com.boogilog.api.roadmap.completion;
 import com.boogilog.api.common.ApiException;
 import com.boogilog.api.roadmap.completion.dto.CourseCompletionRequest;
 import com.boogilog.api.roadmap.completion.dto.CourseCompletionResponse;
+import com.boogilog.api.roadmap.plan.RoadmapBlockRepository;
 import com.boogilog.api.roadmap.school.CourseCatalog;
 import com.boogilog.api.roadmap.school.CourseCatalogRepository;
 import com.boogilog.api.roadmap.school.CurriculumCourse;
@@ -29,6 +30,7 @@ public class CourseCompletionService {
     private final CourseCompletionRepository completionRepository;
     private final CourseCatalogRepository catalogRepository;
     private final CurriculumCourseRepository curriculumRepository;
+    private final RoadmapBlockRepository blockRepository;
     private final Clock clock;
 
     @Transactional(readOnly = true)
@@ -95,6 +97,7 @@ public class CourseCompletionService {
         if (!c.getUserId().equals(userId)) {
             throw ApiException.forbidden("내가 추가한 과목만 지울 수 있어요");
         }
+        blockRepository.unlinkCourseCompletion(completionId);
         completionRepository.delete(c);
     }
 
