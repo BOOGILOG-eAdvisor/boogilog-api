@@ -7,6 +7,11 @@ import org.springframework.data.jpa.repository.Query;
 
 public interface RoadmapBlockRepository extends JpaRepository<RoadmapBlock, Long> {
 
+    /** 이수 과목을 지우기 전에 로드맵 블록과의 연결만 끊는다 (블록은 그대로 남음). 안 끊으면 MySQL 외래키 때문에 못 지운다 */
+    @Modifying(flushAutomatically = true)
+    @Query("update RoadmapBlock b set b.courseCompletionId = null where b.courseCompletionId = :completionId")
+    void unlinkCourseCompletion(Long completionId);
+
     List<RoadmapBlock> findByRoadmapIdOrderByTargetYearAscTargetSemesterAscSortOrderAsc(Long roadmapId);
 
     List<RoadmapBlock> findByRoadmapIdAndTargetYearAndTargetSemesterOrderBySortOrderAsc(Long roadmapId, int year,
