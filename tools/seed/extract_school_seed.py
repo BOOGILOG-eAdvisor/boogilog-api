@@ -8,6 +8,9 @@ boogilog-data 의 원본 엑셀과 demo_seed SQL에서 로드맵 엔진 테스�
 - 과목코드가 없는 행(회색, 2026 개설 기록에서 못 찾은 과목)은 뺀다.
 - 개설 기록은 2026_학기비교의 O 표시에 과목 검수본을 반영한다. 분반이 확인된 학기는 넣고, "대응표에만 나옴"은 뺀다.
   "못 찾음"은 자동 추출이 분반을 못 읽은 것이라(자료구조, 알고리즘 등도 해당) 미개설로 보지 않고 O 표시를 따른다.
+- 과목 마스터는 교육과정 과목 + 과목 검수본에 있는 나머지 과목(교양, 다른 학과 등). 과목 검색에서 쓴다.
+  교육과정 밖 과목은 2026년 개설 기록이 있고 1·2학기 이름이 같은 것만 넣고, 분반이 안 읽힌 과목은 needs_review 로 둔다.
+- 비교과 355개는 가이드북 안내 정보다 (지금 모집 중이라는 뜻이 아님).
 - 졸업요건(graduation_requirements)은 아래 REQUIREMENTS 에 손으로 옮겨 적은 값이다.
   공식 홈페이지 본문에서 확인된 기본 규칙만 VERIFIED, 나머지는 PENDING.
 - 사용자 표시용 시드는 1~16번 전체를 가져오고, 로드맵 관련 시드는 DEMO_USERS 로 제한한다.
@@ -126,22 +129,39 @@ def main(data_repo):
             add(r[1], r[0], r[2], r[3], r[4], r[5], r[6], r[7], r[10], "2026 개설 " + str(r[8]))
     print(f"교육과정 {len(curriculum)}행, 코드가 없어 뺀 과목 {len(skipped)}개: {', '.join(skipped)}", file=sys.stderr)
 
-    catalog = {}
-    for c in curriculum:
-        catalog.setdefault(c[5], c[6])
-    insert("course_catalog", ["course_code", "course_name", "name_status"],
-           [(code, name, "verified") for code, name in sorted(catalog.items())])
-
     # 2026 실제 개설 기록 (2026_학기비교 시트의 O 표시). 미래 개설 보장 아님
     observed = {r[0]: r for r in wb["2026_학기비교"].iter_rows(values_only=True)}
-    audits = [{r[0]: r for r in wb[f"2026-{semester}_과목_검수본"].iter_rows(values_only=True)} for semester in (1, 2)]
-    offerings = []
-    for code in sorted(catalog):
+    audits = [{r[0]: r for r in list(wb[f"2026-{semester}_과목_검수본"].iter_rows(values_only=True))[1:] if r[0]}
+              for semester in (1, 2)]
+
+    def offered_semesters(code):
+        found = []
         for semester, audit in enumerate(audits, start=1):
             _, _, _, verdict, section, *_ = audit.get(code, (None,) * 7)
             marked = code in observed and observed[code][1 + semester] == "O"
             if section == "있음" or (marked and verdict != "대응표에만 나옴"):
-                offerings.append((code, 2026, semester))
+                found.append(semester)
+        return found
+
+    catalog = {}
+    for c in curriculum:
+        catalog.setdefault(c[5], (c[6], "verified"))
+    unclear = []
+    for code in sorted(set(audits[0]) | set(audits[1])):
+        if code in catalog or not offered_semesters(code):
+            continue
+        rows = [audit[code] for audit in audits if code in audit]
+        names = {re.sub(r"\s+", "", r[1] or ""): r[1] for r in rows}  # 띄어쓰기만 다르면 같은 이름
+        if len(names) != 1 or "" in names:
+            unclear.append(code)
+            continue
+        sectioned = any(r[4] == "있음" for r in rows)
+        catalog[code] = (next(iter(names.values())).strip(), "verified" if sectioned else "needs_review")
+    print(f"과목 마스터 {len(catalog)}개, 이름이 갈려서 뺀 과목 {len(unclear)}개: {', '.join(unclear)}", file=sys.stderr)
+    insert("course_catalog", ["course_code", "course_name", "name_status"],
+           [(code, *catalog[code]) for code in sorted(catalog)])
+
+    offerings = [(code, 2026, semester) for code in sorted(catalog) for semester in offered_semesters(code)]
     insert("course_offerings", ["course_code", "academic_year", "semester"], offerings)
 
     insert("curriculum_courses",
@@ -149,6 +169,11 @@ def main(data_repo):
             "completion_category", "reported_course_code", "catalog_course_code", "reported_course_name",
             "credits", "source_url", "review_status"],
            [(i + 1, c[0], c[1], c[2], c[3], c[4], c[5], c[5], c[6], c[7], c[8], c[9]) for i, c in enumerate(curriculum)])
+
+    insert("extracurricular_programs",
+           ["program_id", "program_name", "support_area", "activity_type", "operating_period", "points_guide",
+            "notes", "pdf_page", "recruitment_status"],
+           [(*r[:7], str(r[7]), r[8]) for r in list(wb["비교과355"].iter_rows(values_only=True))[1:] if r[0]])
 
     insert("graduation_requirements",
            ["academic_unit_id", "admission_year_from", "admission_year_to", "completion_type", "requirement_key",

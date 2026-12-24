@@ -8,8 +8,12 @@
 | --- | --- | --- |
 | GET | /units | 학과·트랙 목록 (`?college=IT공과대학`). `hasCurriculum`=교육과정 데이터 있음 |
 | GET | /units/{unitId}/curriculum | 트랙 교육과정 (권장 학년·학기 순) |
+| GET | /courses | 과목 검색 (`?keyword=웹&semester=2026-2&page=0&size=20`): 과목명·과목코드 |
+| GET | /programs | 비교과 검색 (`?keyword=코딩&category=전공역량강화&page=0&size=20`): category는 지원영역이나 활동형태 |
 | GET / POST | /me/course-completions | 내가 들은 과목 보기·추가 (코드만 넣으면 과목명·이수구분·학점 자동) |
 | DELETE | /me/course-completions/{id} | 이수 과목 삭제 (내 것만) |
+| GET / POST | /me/program-completions | 내 비교과 보기·추가 (`programId`만 넣으면 이름·포인트 자동) |
+| DELETE | /me/program-completions/{id} | 비교과 기록 삭제 (내 것만). 명세 v0.2에는 없고, 잘못 넣은 기록을 지우려고 더함 |
 | GET | /me/academic-summary | 학업 현황: 취득·남은 학점, 트랙별 전기·전필·전선, 전필 미이수, 비교과 포인트 |
 | POST | /recommendations/tracks | 트랙 추천: 성적 기반 + 진로 기반 + 1·2트랙 조합 |
 | GET | /careers | 트랙별 진로 목록 (`?unitId=T038`): 목표양성인력(`priority` 1) 먼저, 진출 분야(2) 다음 |
@@ -25,9 +29,20 @@
 | POST | /roadmaps/{roadmapId}/fork | 선배 로드맵을 내 이수 현황에 맞게 다시 짜서 내 로드맵으로 저장 |
 | GET | /forks/{forkId} | Fork 비교: Fork 할 때의 원본, 지금 내 것, 바뀐 점 |
 
-에러는 모두 `{ "code", "message" }`. 404 코드: `ROADMAP_NOT_FOUND`(대표 로드맵이 없을 때도) · `BLOCK_NOT_FOUND` · `FORK_NOT_FOUND` · `PROFILE_NOT_FOUND`(프로필 입력 전) · `COMPLETION_NOT_FOUND` · `UNIT_NOT_FOUND`
+에러는 모두 `{ "code", "message" }`. 404 코드: `ROADMAP_NOT_FOUND`(대표 로드맵이 없을 때도) · `BLOCK_NOT_FOUND` · `FORK_NOT_FOUND` · `PROFILE_NOT_FOUND`(프로필 입력 전) · `COMPLETION_NOT_FOUND` · `PROGRAM_NOT_FOUND` · `UNIT_NOT_FOUND`
 
 `X-User-Id` 헤더로 "나"를 받는다 (로그인 붙기 전까지). 트랙 추천은 헤더 없이도 됨(온보딩용, 요청에 `grades`를 넣음).
+
+## 과목·비교과 검색과 비교과 기록
+
+- 검색은 띄어쓰기와 대소문자를 무시한다. 결과는 배열이고 한 번에 20개(최대 100개). 다음 묶음은 `page=1`
+- 과목의 `category`·`credits`는 확실할 때만 준다. 트랙마다 이수구분이 다르면 `category`는 `null`이고 `tracks[]`에 트랙별로 있다
+- 교육과정 자료가 없는 과목(교양, 다른 학과)은 `credits`가 `null`. 학점이 정리된 자료가 아직 없어서다
+- 교양은 과목코드 앞부분(GEN·REQ·U12)으로 알아낸다. 2026-2 수강신청책자의 교양교육과정 과목이 모두 이 셋으로 시작한다
+- `offeredSemesters`는 2026년에 실제로 열린 학기 기록이고, 앞으로도 열린다는 보장은 아니다
+- 비교과 355개는 가이드북 안내라 지금 모집 중인지는 알 수 없다 (`recruitmentStatus`)
+- 비교과 추가: 포인트가 "10~50"처럼 범위면 받은 포인트(`points`)를 꼭 적는다. 목록에 없는 활동은 `name`·`points`를 직접 적는다. 같은 학기에 같은 비교과는 한 번만
+- 추가한 포인트는 `/me/academic-summary`의 비교과 포인트에 바로 반영된다 (학기당 200P 인정·이월)
 
 ## 학점 계산 규칙 (`CreditAnalyzer`)
 
@@ -168,7 +183,9 @@ python3 tools/seed/extract_school_seed.py ../boogilog-data > src/main/resources/
 - 학과·트랙 65개 전체, 교육과정은 엑셀에 과목이 옮겨진 20개 트랙·학과 597행
 - 영상엔터테인먼트학과(T059)는 28과목 중 과목코드가 없는 15과목(엑셀 회색)을 빼서 13과목뿐. 코드를 찾으면 채워야 함
 - "디자인대학 UXUI 관련 트랙"은 출처 주소가 같은 UX/UI디자인(T031)으로 연결
-- 개설 기록: 위 교육과정 과목의 2026-1·2026-2 개설 여부 (`2026_학기비교` 시트). 과목 검수본에서 분반이 확인된 학기는 넣고 "대응표에만 나옴"인 학기는 뺌
+- 과목 마스터 1,298개: 교육과정 과목 434개 + 과목 검색용 나머지 864개(교양, 다른 학과). 1·2학기 이름이 서로 다르게 적힌 15개는 뺌
+- 비교과 프로그램 355개 (`비교과355` 시트)
+- 개설 기록: 위 과목 마스터 과목의 2026-1·2026-2 개설 여부 (`2026_학기비교` 시트). 과목 검수본에서 분반이 확인된 학기는 넣고 "대응표에만 나옴"인 학기는 뺌
 - 졸업요건: 심화전공 78학점(전기 3·전필 15·전선 60, 창의융합대학 학과는 3·21·54)과 기본 규칙 9개 + 학기당 최대 18학점·성적우수(평점 4.0 이상·15학점 이상이면 21학점)는 VERIFIED, 24학번 교필 13학점은 PENDING
 - 시연용 가상 학생 1·2·3·6·7·13번의 학적·트랙·이수 내역·공개 설정·좋아요·방문
 - 선배(2·3·6·13번)의 대표 로드맵. 1·7번은 후배라 로드맵이 비어 있다. 비밀번호는 시연용 공용 비밀번호의 해시
@@ -178,6 +195,5 @@ python3 tools/seed/extract_school_seed.py ../boogilog-data > src/main/resources/
 - 트랙 1개만 고른 학생은 아직 2트랙을 안 고른 상태로 보고 트랙별 필요학점이 `null` (학과·전공 하나면 심화전공 78학점). 융합전공Ⅱ(57+21)는 아직 없음
 - 두 트랙이 겹치는 과목이 많은 일부 조합(기업·경제분석+공공행정/경제금융투자, 영상·애니메이션+게임그래픽)은 자동 배치가 전선 1~3학점을 덜 넣을 수 있음. `shortfalls`로 안내됨
 - 모바일소프트웨어+빅데이터는 전공기초가 같은 과목 하나뿐이라 한쪽 전기 3학점이 모자란 것으로 나옴. **(두 트랙에 같이 인정되는지 학교 확인 필요)**
-- `/courses`, `/programs`, `/me/program-completions` 는 다음 작업
 - 선수과목 데이터(VERIFIED)는 data 레포에서 정리되면 시드에 추가
 - 선배 추천 많은 수업 가중치(#2 3주차)는 선배 데이터 붙일 때

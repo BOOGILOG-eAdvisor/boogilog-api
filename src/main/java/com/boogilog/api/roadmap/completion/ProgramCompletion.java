@@ -10,6 +10,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import lombok.AccessLevel;
+import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
@@ -37,4 +38,18 @@ public class ProgramCompletion {
     private LocalDate completionDate;
     @Column(nullable = false)
     private LocalDateTime createdAt;
+
+    @Builder
+    private ProgramCompletion(Long userId, String programId, String programNameSnapshot, Integer academicYear,
+                              Integer semester, BigDecimal earnedPoints, LocalDate completionDate,
+                              LocalDateTime createdAt) {
+        this.userId = userId;
+        this.programId = programId;
+        this.programNameSnapshot = programNameSnapshot;
+        this.academicYear = academicYear;
+        this.semester = semester;
+        this.earnedPoints = earnedPoints;
+        this.completionDate = completionDate;
+        this.createdAt = createdAt;
+    }
 }

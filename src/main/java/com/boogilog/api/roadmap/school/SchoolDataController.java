@@ -1,7 +1,9 @@
 package com.boogilog.api.roadmap.school;
 
 import com.boogilog.api.common.ApiException;
+import com.boogilog.api.roadmap.school.dto.CourseResponse;
 import com.boogilog.api.roadmap.school.dto.CurriculumCourseResponse;
+import com.boogilog.api.roadmap.school.dto.ProgramResponse;
 import com.boogilog.api.roadmap.school.dto.UnitResponse;
 import java.util.HashSet;
 import java.util.List;
@@ -12,13 +14,15 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/** 학교 데이터 조회: 학과·트랙 목록, 트랙 교육과정 */
+/** 학교 데이터 조회: 학과·트랙 목록, 트랙 교육과정, 과목·비교과 검색 */
 @RestController
 @RequiredArgsConstructor
 public class SchoolDataController {
 
     private final AcademicUnitRepository unitRepository;
     private final CurriculumCourseRepository curriculumRepository;
+    private final CourseSearchService courseSearchService;
+    private final ExtracurricularProgramRepository programRepository;
 
     /** GET /units?college=IT공과대학 */
     @GetMapping("/units")
@@ -39,5 +43,24 @@ public class SchoolDataController {
         return curriculumRepository
                 .findByAcademicUnitIdOrderByRecommendedYearAscRecommendedSemesterAscSourceRowAsc(unitId)
                 .stream().map(CurriculumCourseResponse::of).toList();
+    }
+
+    /** GET /courses?keyword=웹&semester=2026-2 : 과목명·과목코드로 찾기. semester 는 그 학기에 열린 과목만 */
+    @GetMapping("/courses")
+    public List<CourseResponse> courses(@RequestParam(required = false) String keyword,
+                                        @RequestParam(required = false) String semester,
+                                        @RequestParam(defaultValue = "0") int page,
+                                        @RequestParam(defaultValue = "20") int size) {
+        return courseSearchService.search(keyword, semester, page, size);
+    }
+
+    /** GET /programs?keyword=코딩&category=전공역량강화 : category 는 지원영역이나 활동형태(공모전·대회) */
+    @GetMapping("/programs")
+    public List<ProgramResponse> programs(@RequestParam(required = false) String keyword,
+                                          @RequestParam(required = false) String category,
+                                          @RequestParam(defaultValue = "0") int page,
+                                          @RequestParam(defaultValue = "20") int size) {
+        return programRepository.search(PageParams.normalize(keyword), PageParams.normalize(category),
+                PageParams.of(page, size)).stream().map(ProgramResponse::of).toList();
     }
 }
