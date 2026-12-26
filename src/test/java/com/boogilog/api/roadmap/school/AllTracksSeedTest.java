@@ -116,7 +116,8 @@ class AllTracksSeedTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"T003,T004", "T015,T016", "T017,T018", "T025,T026", "T030,T027", "T031,T035", "T036,T038"})
+    @CsvSource({"T003,T004", "T015,T016", "T017,T018", "T025,T026", "T030,T027", "T031,T035", "T036,T038",
+            "T035,T036", "T036,T035"})
     @DisplayName("트랙 조합마다 졸업요건이 채워진 로드맵이 나온다")
     void trackPairMakesCompleteRoadmap(String track1, String track2) throws Exception {
         long user = newStudent("T045", List.of(track1, track2));

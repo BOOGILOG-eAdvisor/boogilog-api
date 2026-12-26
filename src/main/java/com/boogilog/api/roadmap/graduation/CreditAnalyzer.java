@@ -30,8 +30,10 @@ import java.util.stream.Collectors;
  *      ③ 트랙 합계(39)가 더 많이 모자란 트랙 → 그래도 같으면 1트랙
  *    한 과목은 한 트랙에만 들어간다 (두 번 세지 않음).
  * 4. 이수구분은 학생이 들은 당시 값이 아니라 그 트랙 교육과정 기준이다 (웹프로그래밍: 웹공학 전필, 빅데이터 전선).
- * 5. 전기·전필을 기준보다 많이 들으면 넘친 학점은 전선으로 인정한다 (가정, 학교 확인 중).
+ * 5. 전기·전필을 기준보다 많이 들으면 넘친 학점은 전선으로 인정한다 (팀 회의 결정. 학교 문서에서는 아직 못 찾음).
  *    인정하지 않는다고 확인되면 CORE_EXCESS_AS_ELECTIVE 규칙을 0 으로 넣으면 된다.
+ * 6. 전공기초 과목이 같은 두 트랙(SharedFoundation)은 한 트랙의 전기 기준을 0 으로 본다.
+ *    트랙 소계 39 는 그대로라서 빠진 전기 학점만큼 전선 기준이 늘어난다 (3+15+21 → 0+15+24).
  */
 public final class CreditAnalyzer {
 
@@ -84,8 +86,9 @@ public final class CreditAnalyzer {
 
         List<TrackProgress> progress = new ArrayList<>();
         double majorEarned = 0;
+        int exempt = SharedFoundation.exemptTrack(tracks, bucketEarned).orElse(-1);
         for (int i = 0; i < tracks.size(); i++) {
-            TrackProgress p = trackProgress(tracks.get(i), bucketEarned.get(i), rules);
+            TrackProgress p = trackProgress(tracks.get(i), bucketEarned.get(i), rules, i == exempt);
             majorEarned += p.earned();
             progress.add(p);
         }
@@ -147,7 +150,7 @@ public final class CreditAnalyzer {
     }
 
     private static TrackProgress trackProgress(TrackCurriculum track, Map<String, Double> buckets,
-                                               GraduationRuleSet rules) {
+                                               GraduationRuleSet rules, boolean foundationExempt) {
         double total = buckets.values().stream().mapToDouble(Double::doubleValue).sum();
         // 전기·전필 초과분은 전선으로 넘긴다 (인정하지 않는 규칙이면 안 넘김)
         boolean excessCounts = rules.coreExcessCountsAsElective();
@@ -156,7 +159,7 @@ public final class CreditAnalyzer {
         List<Bucket> details = new ArrayList<>();
         for (String category : TRACK_CATEGORIES) {
             double got = buckets.getOrDefault(category, 0.0);
-            Double required = rules.get(bucketKey(category));
+            Double required = requiredOf(category, rules, foundationExempt);
             double counted = "전선".equals(category) ? got + overflow : got;
             if (excessCounts && required != null && !"전선".equals(category) && got > required) {
                 overflow += got - required;
@@ -169,6 +172,20 @@ public final class CreditAnalyzer {
         // 합계 39를 채웠어도 전선 같은 구분이 모자라면 그만큼은 아직 남은 학점이다
         return new TrackProgress(track.unitId(), track.name(), round(total), required,
                 required == null ? null : round(Math.max(required - total, bucketGaps)), details);
+    }
+
+    /** 이수구분별 기준 학점. 전기를 면제받는 트랙은 전기 0, 대신 그만큼 전선이 는다 */
+    private static Double requiredOf(String category, GraduationRuleSet rules, boolean foundationExempt) {
+        Double required = rules.get(bucketKey(category));
+        Double foundation = rules.get(TRACK_FOUNDATION_CREDITS);
+        if (!foundationExempt || required == null || foundation == null) {
+            return required;
+        }
+        return switch (category) {
+            case "전기" -> 0.0;
+            case "전선" -> required + foundation;
+            default -> required;
+        };
     }
 
     /** 각 트랙 전필 중 아직 안 들은 과목 (수강 중인 과목은 빼고) */
