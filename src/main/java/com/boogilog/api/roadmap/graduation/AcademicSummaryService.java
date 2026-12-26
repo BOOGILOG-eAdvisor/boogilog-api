@@ -74,6 +74,11 @@ public class AcademicSummaryService {
                 completionRepository.findByUserIdOrderByAcademicYearAscSemesterAscIdAsc(userId), tracks, rules,
                 completionService.curriculumCredits());
 
+        for (CreditAnalyzer.TrackProgress t : r.tracks()) {
+            t.details().stream().filter(b -> "전필".equals(b.category()) && b.required() != null && b.remaining() <= 0)
+                    .forEach(b -> notes.add(t.name() + " 전필 " + b.required().intValue() + "학점을 다 채웠어요"));
+        }
+
         Term current = Term.of(LocalDate.now(clock));
         ExtracurricularCalculator.Result points = ExtracurricularCalculator.calculate(
                 programRepository.findByUserId(userId), current, rules.get(EXTRA_POINTS_PER_SEMESTER));

@@ -115,17 +115,26 @@ class AllTracksSeedTest {
                         : not(hasItem(startsWith("교육과정 과목만으로는")))));
     }
 
-    @ParameterizedTest
-    @CsvSource({"T003,T004", "T015,T016", "T017,T018", "T025,T026", "T030,T027", "T031,T035", "T036,T038",
-            "T035,T036", "T036,T035"})
-    @DisplayName("트랙 조합마다 졸업요건이 채워진 로드맵이 나온다")
-    void trackPairMakesCompleteRoadmap(String track1, String track2) throws Exception {
-        long user = newStudent("T045", List.of(track1, track2));
-        mvc.perform(createRoadmap(user))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.shortfalls").isEmpty())
-                .andExpect(jsonPath("$.semesters[*].credits", everyItem(
-                        org.hamcrest.Matchers.lessThanOrEqualTo(18.0))));
+    @Test
+    @DisplayName("트랙 14개의 모든 조합(순서 포함)에서 졸업요건이 채워진 로드맵이 나온다")
+    void everyTrackPairMakesCompleteRoadmap() throws Exception {
+        List<String> tracks = List.of("T003", "T004", "T015", "T016", "T017", "T018", "T025", "T026", "T027", "T030",
+                "T031", "T035", "T036", "T038");
+        for (String track1 : tracks) {
+            for (String track2 : tracks) {
+                if (track1.equals(track2)) {
+                    continue;
+                }
+                jdbc.update("DELETE FROM student_tracks WHERE user_id = 900");
+                jdbc.update("DELETE FROM student_profiles WHERE user_id = 900");
+                mvc.perform(createRoadmap(newStudent("T045", List.of(track1, track2))))
+                        .andExpect(status().isCreated())
+                        .andExpect(jsonPath("$.shortfalls").isEmpty())
+                        .andExpect(jsonPath("$.warnings").isEmpty())
+                        .andExpect(jsonPath("$.semesters[*].credits", everyItem(
+                                org.hamcrest.Matchers.lessThanOrEqualTo(18.0))));
+            }
+        }
     }
 
     private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder recommend(String body) {

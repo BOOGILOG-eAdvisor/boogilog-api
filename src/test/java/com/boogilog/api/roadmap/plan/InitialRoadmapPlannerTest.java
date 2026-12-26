@@ -131,7 +131,7 @@ class InitialRoadmapPlannerTest {
         TrackCurriculum t = TrackCurriculum.of("T", "T트랙", List.of(
                 curriculum("T", "R1", "R1", "전필", 1, 1), curriculum("T", "R2", "R2", "전필", 1, 2),
                 curriculum("T", "E1", "E1", "전선", 2, 1), curriculum("T", "E2", "E2", "전선", 2, 2)));
-        // 합계 9 = 전필 3 + 전선 6 인데 전필만 6학점
+        // 합계 9 = 전필 3 + 전선 6 인데 전필만 6학점을 이미 들음
         Map<String, Double> values = new HashMap<>(Map.of(TRACK_CREDITS, 9.0, TRACK_REQUIRED_CREDITS, 3.0,
                 TRACK_ELECTIVE_CREDITS, 6.0));
         assertThat(electives(t, values)).containsExactly("E1");
@@ -140,8 +140,30 @@ class InitialRoadmapPlannerTest {
         assertThat(electives(t, values)).containsExactlyInAnyOrder("E1", "E2");
     }
 
+    @Test
+    @DisplayName("전필은 기준 학점까지만 넣고(캡스톤디자인 먼저), 남은 학점은 전선으로, 전선이 동나면 남은 전필로 채운다")
+    void requiredOnlyUpToStandard() {
+        List<com.boogilog.api.roadmap.school.CurriculumCourse> courses = new ArrayList<>(List.of(
+                curriculum("T", "R1", "필수1", "전필", 2, 1), curriculum("T", "R2", "필수2", "전필", 2, 2),
+                curriculum("T", "R3", "필수3", "전필", 3, 1), curriculum("T", "CAP", "캡스톤디자인", "전필", 4, 1),
+                curriculum("T", "E1", "선택1", "전선", 3, 1)));
+        Map<String, Double> values = Map.of(TRACK_CREDITS, 9.0, TRACK_REQUIRED_CREDITS, 6.0,
+                TRACK_ELECTIVE_CREDITS, 3.0);
+        assertThat(codes(courses, values)).containsExactlyInAnyOrder("CAP", "R1", "E1");
+        assertThat(codes(courses.subList(0, 4), values)).containsExactlyInAnyOrder("CAP", "R1", "R2");
+    }
+
+    private static List<String> codes(List<com.boogilog.api.roadmap.school.CurriculumCourse> courses,
+                                      Map<String, Double> rules) {
+        return InitialRoadmapPlanner.plan(2026, new Term(2026, 1), List.of(TrackCurriculum.of("T", "T트랙", courses)),
+                        List.of(), GraduationRuleSet.of(rules), Map.of(), true).blocks().stream()
+                .map(PlannedBlock::courseCode).filter(c -> c != null).toList();
+    }
+
     private static List<String> electives(TrackCurriculum t, Map<String, Double> rules) {
-        return InitialRoadmapPlanner.plan(2026, new Term(2026, 1), List.of(t), List.of(), GraduationRuleSet.of(rules),
+        return InitialRoadmapPlanner.plan(2025, new Term(2026, 1), List.of(t), List.of(
+                        completed("R1", "전필", "A0", 2025, 1, 1), completed("R2", "전필", "A0", 2025, 2, 1)),
+                        GraduationRuleSet.of(rules),
                         Map.of(), true).blocks().stream().map(PlannedBlock::courseCode)
                 .filter(c -> c != null && c.startsWith("E")).toList();
     }

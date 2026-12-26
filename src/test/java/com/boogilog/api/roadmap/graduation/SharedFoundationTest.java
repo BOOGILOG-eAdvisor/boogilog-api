@@ -91,6 +91,24 @@ class SharedFoundationTest {
     }
 
     @Test
+    @DisplayName("전필 15학점을 채우면 안 들은 전필이 있어도 알리지 않고, 모자라면 고를 수 있는 전필을 준다")
+    void unfinishedRequiredCoursesDoNotMatterAfter15() {
+        List<CurriculumCourse> courses = new ArrayList<>(track("T038").byCode().values());
+        courses.add(curriculum("T038", "R6", "필수6", "전필", 4, 1));
+        TrackCurriculum web = TrackCurriculum.of("T038", "T038", courses);
+        var done = CreditAnalyzer.analyze(take("T038", 5, 0), List.of(web), rules, Map.of());
+        assertThat(done.missingRequiredCourses()).isEmpty();
+        // 12학점 + 듣는 중 3학점도 채운 것으로 본다
+        var taking = new ArrayList<>(take("T038", 4, 0));
+        taking.add(com.boogilog.api.roadmap.Fixtures.inProgress("T038R5", "전필"));
+        assertThat(CreditAnalyzer.analyze(taking, List.of(web), rules, Map.of("T038R5", 3.0))
+                .missingRequiredCourses()).isEmpty();
+        assertThat(CreditAnalyzer.analyze(take("T038", 4, 0), List.of(web), rules, Map.of())
+                .missingRequiredCourses()).extracting(CreditAnalyzer.MissingCourse::courseCode)
+                .containsExactly("T038R5", "R6");
+    }
+
+    @Test
     @DisplayName("공지에 없는 조합은 두 트랙 모두 전기가 필요하다")
     void otherPairsKeepTheRule() {
         var r = analyze(all(take("T035", 5, 7), take("T038", 5, 8)), "T035", "T038");

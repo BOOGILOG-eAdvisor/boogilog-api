@@ -104,16 +104,15 @@ class RoadmapApiTest {
     }
 
     @Test
-    @DisplayName("전필 블록을 지우면 그 과목이 로드맵에 없다고 알려 준다")
+    @DisplayName("전필이 15학점 아래로 내려가면 모자란 학점만 알려 준다")
     void shortfallAfterDelete() throws Exception {
         ResultActions created = create(1, "{\"title\": \"지워 보기\"}");
         long roadmap = id(created, "$.id");
         long block = id(created, "$.semesters[4].blocks[0].id"); // 3-1 웹서버프로그래밍
         mvc.perform(delete("/roadmap-blocks/" + block).header("X-User-Id", 1)).andExpect(status().isNoContent());
         mvc.perform(get("/roadmaps/" + roadmap).header("X-User-Id", 1))
-                .andExpect(jsonPath("$.shortfalls[?(@.area=='REQUIRED_COURSE')].target").value("V024004"))
-                .andExpect(jsonPath("$.shortfalls[?(@.area=='REQUIRED_COURSE')].message")
-                        .value("웹공학트랙 전필 과목 '웹서버프로그래밍' 이(가) 로드맵에 없어요"))
+                .andExpect(jsonPath("$.shortfalls[?(@.area=='TRACK_BUCKET')].message")
+                        .value("웹공학트랙 전필 3학점 더 들어야 해요"))
                 .andExpect(jsonPath("$.shortfalls[?(@.area=='TOTAL')].missing").value(1.0));
     }
 
@@ -190,9 +189,9 @@ class RoadmapApiTest {
         create(7, "{\"title\": \"새내기\", \"track1Id\": \"T030\", \"track2Id\": \"T038\"}")
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.semesters[*].blocks[*].courseCode", hasItem("T027005")))
-                // 1-2 가 6학점뿐이라 학기당 18학점으로는 130학점까지 4학점 모자람
+                // 1-2 가 6학점뿐이라 학기당 18학점으로는 130학점까지 3학점 모자람
                 .andExpect(jsonPath("$.shortfalls[0].area").value("TOTAL"))
-                .andExpect(jsonPath("$.shortfalls[0].message").value("졸업학점 4학점이 모자라요"));
+                .andExpect(jsonPath("$.shortfalls[0].message").value("졸업학점 3학점이 모자라요"));
         create(7, "{\"title\": \"x\", \"track1Id\": \"T038\", \"track2Id\": \"T038\"}")
                 .andExpect(status().isBadRequest());
         create(99, "{\"title\": \"x\"}").andExpect(status().isNotFound());

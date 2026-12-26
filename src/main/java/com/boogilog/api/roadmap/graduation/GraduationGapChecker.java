@@ -24,7 +24,7 @@ public final class GraduationGapChecker {
     private GraduationGapChecker() {
     }
 
-    /** area: TOTAL / GENERAL / MAJOR / TRACK / TRACK_BUCKET / REQUIRED_COURSE */
+    /** area: TOTAL / GENERAL / MAJOR / TRACK / TRACK_BUCKET */
     public record Shortfall(String area, String target, double missing, String message) {
     }
 
@@ -57,10 +57,6 @@ public final class GraduationGapChecker {
                 result.add(new Shortfall("TRACK", t.name(), t.remaining(),
                         t.name() + " " + fmt(t.remaining()) + "학점 더 들어야 해요"));
             }
-        }
-        for (CreditAnalyzer.MissingCourse c : planned.missingRequiredCourses()) {
-            result.add(new Shortfall("REQUIRED_COURSE", c.courseCode(), 0,
-                    c.track() + " 전필 과목 '" + c.name() + "' 이(가) 로드맵에 없어요"));
         }
         return result;
     }

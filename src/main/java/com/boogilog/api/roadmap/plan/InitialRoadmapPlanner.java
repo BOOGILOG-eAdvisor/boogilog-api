@@ -18,6 +18,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * 초기 로드맵 자동 배치 (순수 로직, DB 없이 테스트 가능). 학기는 1-1 ~ 4-2 의 8칸.
@@ -26,10 +27,11 @@ import java.util.Set;
  *    (학년 = 들은 연도 - 입학연도 + 1. 재수강은 마지막 것만, F·NP 는 뺌)
  * 2. 앞으로 채울 칸은 "이번 학기"부터. 이번 학기에 이미 이수 기록이 있으면 다음 학기부터.
  * 3. 남은 전공 과목을 고른다.
- *    ① 두 트랙의 안 들은 전필 전부와, 기준(3학점)이 모자랄 때만 전기 (1트랙 → 2트랙)
+ *    ① 전필과 전기를 트랙마다 기준(15·3학점)까지 모자란 만큼만 (1트랙 → 2트랙).
+ *       전필은 캡스톤디자인 하나를 먼저, 그다음 권장 학기가 안 지난 과목부터 고른다.
  *    ② 그다음 트랙별로 전선을 트랙 합계(39)를 채울 만큼만 (전기·전필 초과분을 전선으로 인정하지 않는 규칙이면 전선 기준 21도 채움).
  *    두 트랙에 다 있는 과목은 한 번만 넣고 먼저 넣은 트랙에 센다.
- *    전선은 권장 학기가 아직 안 지난 과목을 먼저 고른다.
+ *    전선은 권장 학기가 아직 안 지난 과목을 먼저 고른다. 전선 과목이 동나면 남은 전필로 채운다.
  * 4. 과목을 권장 학기 칸에 넣는다. 권장 학기가 지났으면 같은 학기(1학기/2학기) 중 가장 가까운 앞으로의 칸에,
  *    칸이 학기당 최대 학점(18)을 넘으면 다음 같은 학기 칸으로 민다. 그래도 없으면 아무 빈 칸, 끝까지 없으면 4-2에 넣고 경고.
  *    학기당 최대 학점은 학생이 고른 학점(드롭다운)과 학교 한도(18) 중 작은 값.
@@ -132,24 +134,24 @@ public final class InitialRoadmapPlanner {
         List<Candidate> core = new ArrayList<>();
         List<Candidate> electives = new ArrayList<>();
         double[] plannedCore = new double[tracks.size()];
-        // 3-1. 모든 트랙의 전필·(모자란) 전기를 먼저 고른다 (다른 트랙 전선으로 먼저 잡히지 않게)
+        // 3-1. 모든 트랙의 모자란 전필·전기를 먼저 고른다 (다른 트랙 전선으로 먼저 잡히지 않게)
         for (int i = 0; i < tracks.size(); i++) {
             double foundationGap = remainingOf(done.tracks().get(i), "전기");
+            Set<String> have = new HashSet<>(taken);
+            have.addAll(chosen);
+            List<CurriculumCourse> picked = new ArrayList<>(pickRequired(tracks.get(i), tracks, have,
+                    done.tracks().get(i).remainingOf("전필"), firstSlot, code -> false));
             for (CurriculumCourse cc : tracks.get(i).byCode().values()) {
-                String code = cc.getCourseCode();
-                if (taken.contains(code) || chosen.contains(code)) {
-                    continue;
+                if (foundationGap > 0 && "전기".equals(cc.getCompletionCategory())
+                        && !have.contains(cc.getCourseCode())) {
+                    picked.add(cc);
+                    foundationGap -= cc.getCredits().doubleValue();
                 }
-                boolean required = "전필".equals(cc.getCompletionCategory());
-                boolean foundation = "전기".equals(cc.getCompletionCategory()) && foundationGap > 0;
-                if (required || foundation) {
-                    core.add(new Candidate(tracks.get(i), cc));
-                    chosen.add(code);
-                    plannedCore[i] += cc.getCredits().doubleValue();
-                    if (foundation) {
-                        foundationGap -= cc.getCredits().doubleValue();
-                    }
-                }
+            }
+            for (CurriculumCourse cc : picked) {
+                core.add(new Candidate(tracks.get(i), cc));
+                chosen.add(cc.getCourseCode());
+                plannedCore[i] += cc.getCredits().doubleValue();
             }
         }
         // 3-2. 전선은 트랙 합계를 채울 만큼만
@@ -166,9 +168,10 @@ public final class InitialRoadmapPlanner {
                 electiveNeed = Math.max(electiveNeed, remainingOf(done.tracks().get(i), "전선"));
             }
             List<CurriculumCourse> options = t.byCode().values().stream()
-                    .filter(cc -> "전선".equals(cc.getCompletionCategory()))
+                    .filter(cc -> countsAsElective(cc, rules))
                     .filter(cc -> !taken.contains(cc.getCourseCode()) && !chosen.contains(cc.getCourseCode()))
-                    .sorted(Comparator.comparingInt((CurriculumCourse cc) -> recommendedSlot(cc) < firstSlot ? 1 : 0)
+                    .sorted(Comparator.comparingInt((CurriculumCourse cc) -> "전선".equals(cc.getCompletionCategory()) ? 0 : 1)
+                            .thenComparingInt(cc -> recommendedSlot(cc) < firstSlot ? 1 : 0)
                             .thenComparingInt(InitialRoadmapPlanner::recommendedSlot))
                     .toList();
             for (CurriculumCourse cc : options) {
@@ -228,6 +231,51 @@ public final class InitialRoadmapPlanner {
                 "졸업학점까지 " + (int) totalGap + "학점 더 필요 (교양·전공 아무거나)");
         // 못 넣은 빈칸은 졸업요건 부족(shortfalls)으로 따로 알려 준다
         return new Plan(blocks, warnings);
+    }
+
+    /**
+     * 안 들은 전필 중 gap 학점만큼만 고른다. gap 이 null 이면 확인된 기준이 없는 것이라 전부.
+     * 순서: 캡스톤디자인 하나 → 열리는 과목 → 권장 학기가 안 지난 과목 → 이른 학기.
+     * 캡스톤디자인은 두 트랙 중 한 곳에서 하나만 들으면 되고 17학번부터 필수라서 (컴퓨터공학부 공지) 빠지지 않게 먼저 고른다.
+     */
+    public static List<CurriculumCourse> pickRequired(TrackCurriculum track, List<TrackCurriculum> all,
+                                                      Set<String> have, Double gap, int firstSlot,
+                                                      Predicate<String> notOffered) {
+        List<CurriculumCourse> options = new ArrayList<>(track.byCode().values().stream()
+                .filter(cc -> "전필".equals(cc.getCompletionCategory()) && !have.contains(cc.getCourseCode())).toList());
+        if (gap == null) {
+            return options;
+        }
+        options.sort(Comparator.comparingInt((CurriculumCourse cc) -> notOffered.test(cc.getCourseCode()) ? 1 : 0)
+                .thenComparingInt(cc -> recommendedSlot(cc) < firstSlot ? 1 : 0)
+                .thenComparingInt(InitialRoadmapPlanner::recommendedSlot));
+        boolean hasCapstone = all.stream().flatMap(t -> t.byCode().values().stream())
+                .anyMatch(cc -> isCapstone(cc) && have.contains(cc.getCourseCode()));
+        if (!hasCapstone) {
+            options.stream().filter(InitialRoadmapPlanner::isCapstone).findFirst().ifPresent(cc -> {
+                options.remove(cc);
+                options.add(0, cc);
+            });
+        }
+        List<CurriculumCourse> picked = new ArrayList<>();
+        for (CurriculumCourse cc : options) {
+            if (gap <= 0) {
+                break;
+            }
+            picked.add(cc);
+            gap -= cc.getCredits().doubleValue();
+        }
+        return picked;
+    }
+
+    private static boolean isCapstone(CurriculumCourse cc) {
+        return cc.getReportedCourseName().contains("캡스톤");
+    }
+
+    /** 전선 학점을 채울 수 있는 과목: 전선, 그리고 초과분을 인정하면 남은 전필도 */
+    public static boolean countsAsElective(CurriculumCourse cc, GraduationRuleSet rules) {
+        return "전선".equals(cc.getCompletionCategory())
+                || "전필".equals(cc.getCompletionCategory()) && rules.coreExcessCountsAsElective();
     }
 
     private record Candidate(TrackCurriculum track, CurriculumCourse course) {
@@ -352,8 +400,8 @@ public final class InitialRoadmapPlanner {
     }
 
     private static double remainingOf(CreditAnalyzer.TrackProgress p, String category) {
-        return p.details().stream().filter(b -> b.category().equals(category)).findFirst()
-                .map(b -> b.remaining() == null ? 0.0 : b.remaining()).orElse(0.0);
+        Double remaining = p.remainingOf(category);
+        return remaining == null ? 0 : remaining;
     }
 
     private static boolean isFail(String grade) {
