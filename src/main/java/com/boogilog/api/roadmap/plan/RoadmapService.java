@@ -378,16 +378,36 @@ public class RoadmapService {
     }
 
     private List<GraduationGapChecker.Shortfall> shortfalls(Roadmap r, List<String> trackIds) {
+        Progress p = progress(r, trackIds);
+        return p == null ? List.of()
+                : GraduationGapChecker.check(p.result(), p.generalBlank(), p.freeBlank() + p.noCode(), p.rules());
+    }
+
+    /**
+     * 이 로드맵의 과목을 다 들었을 때의 학점. 빈칸은 아직 과목이 아니라서 result 에 없다.
+     * generalBlank = "교양 선택" 빈칸, freeBlank = 다른 빈칸, noCode = 과목코드가 없는 과목 (학점)
+     */
+    public record Progress(CreditAnalyzer.Result result, double generalBlank, double freeBlank, double noCode,
+                           GraduationRuleSet rules) {
+    }
+
+    /** 학적 정보가 없으면 null */
+    public Progress progress(Roadmap r) {
+        return progress(r, myTrackIds(r.getUserId()));
+    }
+
+    private Progress progress(Roadmap r, List<String> trackIds) {
         StudentProfile profile = profileRepository.findById(r.getUserId()).orElse(null);
         if (profile == null) {
-            return List.of();
+            return null;
         }
         List<TrackCurriculum> tracks = trackLoader.load(trackIds);
         GraduationRuleSet rules = GraduationRuleSet.from(requirementRepository.findAll(), profile.getAdmissionYear(),
                 profile.getAdmissionUnitId(), trackLoader.completionType(trackIds));
         List<GraduationGapChecker.PlannedCourse> planned = new ArrayList<>();
         double extraGeneral = 0;
-        double extraFree = 0;
+        double freeBlank = 0;
+        double noCode = 0;
         Set<String> generalCodes = completionRepository.findGeneralCourseCodes();
         for (RoadmapBlock b : blocksOf(r.getId())) {
             if (b.getStatus() != BlockStatus.PLANNED) {
@@ -398,15 +418,16 @@ public class RoadmapService {
                         generalCodes.contains(b.getCourseCode())));
             } else if (b.getBlockType() == BlockType.EMPTY && "교양 선택".equals(b.getTitle())) {
                 extraGeneral += b.credits();
-            } else if (b.getBlockType() == BlockType.EMPTY || b.getBlockType() == BlockType.COURSE) {
+            } else if (b.getBlockType() == BlockType.EMPTY) {
+                freeBlank += b.credits();
+            } else if (b.getBlockType() == BlockType.COURSE) {
                 // 과목코드가 없는 과목은 어느 트랙인지 알 수 없어서 졸업학점에만 센다
-                extraFree += b.credits();
+                noCode += b.credits();
             }
         }
         Map<String, Double> lookup = completionService.curriculumCredits();
         var all = GraduationGapChecker.assumeCompleted(
                 completionRepository.findByUserIdOrderByAcademicYearAscSemesterAscIdAsc(r.getUserId()), planned, lookup);
-        return GraduationGapChecker.check(CreditAnalyzer.analyze(all, tracks, rules, lookup), extraGeneral, extraFree,
-                rules);
+        return new Progress(CreditAnalyzer.analyze(all, tracks, rules, lookup), extraGeneral, freeBlank, noCode, rules);
     }
 }

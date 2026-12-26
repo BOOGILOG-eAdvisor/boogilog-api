@@ -8,7 +8,7 @@ import java.util.Map;
  * 학교 자료에 없는 표라서 직접 정한 값이다. "서버"를 골랐는데 "백엔드 개발자"가 안 나오는 일을 막는 용도이고,
  * 이 말로 맞은 진로는 이름에 키워드가 그대로 있는 진로보다 점수가 낮다. 키워드가 늘면 한 줄씩 추가하면 된다.
  */
-final class RelatedWords {
+public final class RelatedWords {
 
     private static final Map<String, List<String>> WORDS = Map.ofEntries(
             // IT
@@ -55,7 +55,7 @@ final class RelatedWords {
     }
 
     /** keyword 는 공백 없는 소문자 */
-    static List<String> of(String keyword) {
+    public static List<String> of(String keyword) {
         return WORDS.getOrDefault(keyword, List.of());
     }
 }
