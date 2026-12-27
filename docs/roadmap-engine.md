@@ -24,6 +24,7 @@
 | POST | /roadmaps/{roadmapId}/blocks | 블록 추가 (COURSE·EXTRACURRICULAR·ACADEMIC_SYSTEM·EMPTY), 그 학기 맨 뒤 |
 | PATCH / DELETE | /roadmap-blocks/{blockId} | 블록 옮기기(학년·학기·순서), 상태·메모 수정, 삭제 |
 | GET | /roadmaps/{roadmapId}/check | 로드맵 검사: 개설 학기·학점 한도·선수과목·비교과·중복·졸업요건 경고 |
+| GET | /roadmaps/{roadmapId}/course-suggestions | 남은 졸업학점에 들을 과목 추천 (`?keyword=인공지능&limit=10`) |
 | GET | /seniors | 선배 추천 (`?limit=6`): 같은 트랙 + 진로가 비슷한 선배. `unitId`·`career`를 넣으면 그 기준으로 |
 | GET | /users/{userId}/roadmap | 선배 대표 로드맵 (공개 설정 FORK 일 때만) |
 | POST | /roadmaps/{roadmapId}/fork | 선배 로드맵을 내 이수 현황에 맞게 다시 짜서 내 로드맵으로 저장 |
@@ -118,7 +119,7 @@ python3 tools/seed/extract_track_careers.py ../boogilog-data > src/main/resource
    - 학기당 학점 = 학생이 고른 학점(`creditsPerSemester`, 드롭다운)과 학교 한도 18 중 작은 값
    - 성적우수: 채우기 시작하는 첫 학기는 직전 학기에 **평점 4.0 이상, 15학점 이상 취득, F 없음**을 모두 채웠으면 21학점까지 (근거: 2026-1 학업이수가이드 6쪽. P 과목 학점은 취득 학점에 들어감). 그 뒤 학기는 성적을 아직 모르니 18
 5. 교양이 모자라면 "교양 선택", 130학점까지 모자라면 "자유 선택" 빈칸(3학점)을 덜 찬 학기부터
-6. 블록의 이수구분은 내 트랙 교육과정 기준. 트랙마다 다르면 전필 > 전기 > 전선
+6. 블록의 이수구분(`category`)은 그 과목 학점을 센 트랙(`unitId`)의 교육과정 기준. `trackLabel`은 과목 이름 위에 작게 띄울 말 (`웹공학 전선`, `교양`). 두 트랙에 다 있는 과목도 학점을 센 한 트랙만 보여 줘서, 트랙별로 더하면 학업 현황 숫자와 맞는다
 7. 첫 로드맵은 자동으로 대표. 대표는 한 사람당 하나 (다른 걸 대표로 하면 기존 대표가 풀림)
 
 ## 졸업요건 부족 알림 (`GraduationGapChecker`, 응답의 `shortfalls`)
@@ -150,6 +151,17 @@ python3 tools/seed/extract_track_careers.py ../boogilog-data > src/main/resource
 
 - 개설 학기는 `course_offerings`의 가장 최근 해(2026) 기록. 미래 개설 보장이 아니라 경고로만 알림
 - 선수과목은 `course_prerequisites`에 VERIFIED 데이터가 들어와야 동작. **지금 시드에는 선수과목 데이터가 없음** (data 레포에 확인된 목록 필요)
+
+## 남은 졸업학점 과목 추천 (`CourseSuggester`, GET /roadmaps/{id}/course-suggestions)
+
+요건을 채우고 남은 학점을 무엇으로 채울지 추천한다. 안 들어도 되는 과목이라 경고가 아니라 추천으로만 보여 준다.
+
+- `remainingCredits` = 130 − 들은·듣는 중·계획한 과목. `freeCredits` = 그중 교양·트랙 요건에 쓰고도 남는 학점. `message`는 화면에 그대로 띄울 문장
+- 후보: 내 트랙 과목 전부(남은 전필 포함). `keyword`(듣고 싶은 것)를 적으면 다른 트랙 과목도 찾는다. 이미 있는 과목과 2026년에 안 열린 과목은 뺀다
+- 점수(직접 정한 값): 듣고 싶은 것과 이름이 맞음 200(비슷한 말 100) · 빠진 캡스톤디자인 150 · 모자란 전기·전필 60 · 희망 진로 30 · 관심사 20 · 내 트랙 전필 10
+- `keyword`에 맞는 과목이 없으면 내 트랙 과목을 추천하고 `message`로 알린다
+- `category`는 내 트랙 과목일 때만 있고, 다른 트랙 과목이면 `null`
+- 교육과정 자료가 있는 과목만 나온다. 교양은 학점 자료가 없어서 아직 추천하지 않는다
 
 ## 선배 추천 (`SeniorPicker`, GET /seniors)
 

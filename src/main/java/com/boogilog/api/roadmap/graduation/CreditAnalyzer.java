@@ -9,6 +9,7 @@ import com.boogilog.api.roadmap.completion.GradePoint;
 import com.boogilog.api.roadmap.school.CurriculumCourse;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -61,9 +62,11 @@ public final class CreditAnalyzer {
                                 int recommendedSemester) {
     }
 
+    /** countedTrack: 전공 과목코드 → 학점을 센 트랙 id (두 트랙에 다 있는 과목도 한 트랙) */
     public record Result(double earnedCredits, double inProgressCredits, double generalCredits,
                          double majorCredits, double unassignedCredits, List<TrackProgress> tracks,
-                         List<MissingCourse> missingRequiredCourses, List<String> missingCapstones, Double gpa, Double majorGpa) {
+                         List<MissingCourse> missingRequiredCourses, List<String> missingCapstones, Double gpa, Double majorGpa,
+                         Map<String, String> countedTrack) {
     }
 
     public static Result analyze(List<CourseCompletion> completions, List<TrackCurriculum> tracks,
@@ -86,10 +89,11 @@ public final class CreditAnalyzer {
         return new Result(round(earned), round(inProgress), round(general), round(split.major()),
                 round(split.unassigned()), split.tracks(), missingRequired(completions, tracks, afterThisTerm),
                 Capstone.missing(tracks, takenCodes(completions), rules),
-                gpa(latest), gpa(latest.stream().filter(c -> !c.isGeneral()).toList()));
+                gpa(latest), gpa(latest.stream().filter(c -> !c.isGeneral()).toList()), split.countedTrack());
     }
 
-    private record Split(List<TrackProgress> tracks, double major, double unassigned) {
+    private record Split(List<TrackProgress> tracks, double major, double unassigned,
+                         Map<String, String> countedTrack) {
     }
 
     /** 통과한 전공 과목을 트랙에 나누기 */
@@ -101,6 +105,7 @@ public final class CreditAnalyzer {
                 .sorted(Comparator.comparingInt(c -> candidates(c, tracks).size() > 1 ? 1 : 0))
                 .toList();
         List<Shared> shared = new ArrayList<>();
+        Map<String, String> countedTrack = new HashMap<>();
         for (CourseCompletion c : major) {
             List<Integer> cand = candidates(c, tracks);
             if (cand.isEmpty()) {
@@ -110,12 +115,15 @@ public final class CreditAnalyzer {
             int chosen = cand.size() == 1 ? cand.get(0) : choose(c, cand, tracks, bucketEarned, rules);
             String category = tracks.get(chosen).categoryOf(c.getMatchCode());
             bucketEarned.get(chosen).merge(category, c.credits(), Double::sum);
+            countedTrack.put(c.getMatchCode(), tracks.get(chosen).unitId());
             if (cand.size() > 1) {
                 shared.add(new Shared(c, cand, chosen));
             }
         }
         List<TrackProgress> progress = improve(shared, tracks, bucketEarned, rules);
-        return new Split(progress, progress.stream().mapToDouble(TrackProgress::earned).sum(), unassigned);
+        shared.forEach(s -> countedTrack.put(s.course().getMatchCode(), tracks.get(s.track()).unitId()));
+        return new Split(progress, progress.stream().mapToDouble(TrackProgress::earned).sum(), unassigned,
+                countedTrack);
     }
 
     /** 두 트랙에 다 있는 과목과, 지금 넣어 둔 트랙 */
