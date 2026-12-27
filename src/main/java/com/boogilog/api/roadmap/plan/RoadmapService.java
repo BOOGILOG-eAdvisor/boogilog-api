@@ -26,6 +26,7 @@ import com.boogilog.api.roadmap.school.CurriculumCourse;
 import com.boogilog.api.roadmap.school.DataStatus;
 import com.boogilog.api.roadmap.school.CurriculumCourseRepository;
 import com.boogilog.api.roadmap.school.GraduationRequirementRepository;
+import com.boogilog.api.roadmap.senior.SeniorCourses;
 import com.boogilog.api.roadmap.student.StudentProfile;
 import com.boogilog.api.roadmap.student.StudentProfileRepository;
 import com.boogilog.api.roadmap.student.StudentTrack;
@@ -64,6 +65,7 @@ public class RoadmapService {
     private final TrackCurriculumLoader trackLoader;
     private final RoadmapForkRepository forkRepository;
     private final ForkChangeRepository forkChangeRepository;
+    private final SeniorCourses seniorCourses;
     private final Clock clock;
 
     // ───────────────────────── 로드맵 ─────────────────────────
@@ -95,7 +97,8 @@ public class RoadmapService {
 
         Plan plan = InitialRoadmapPlanner.plan(profile.getAdmissionYear(), Term.of(LocalDate.now(clock)), tracks,
                 completionRepository.findByUserIdOrderByAcademicYearAscSemesterAscIdAsc(userId), rules,
-                completionService.curriculumCredits(), recommended, req.creditsPerSemester());
+                completionService.curriculumCredits(), recommended, req.creditsPerSemester(),
+                recommended ? seniorCourses.load(profile, trackIds) : Map.of());
 
         Roadmap roadmap = save(userId, req.title().trim(), req.postgradPlan(), plan.blocks());
         return toResponse(roadmap, plan.warnings(), trackIds);

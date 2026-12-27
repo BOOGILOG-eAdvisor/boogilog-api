@@ -13,6 +13,7 @@ import com.boogilog.api.roadmap.graduation.Term;
 import com.boogilog.api.roadmap.graduation.TrackCurriculum;
 import com.boogilog.api.roadmap.plan.InitialRoadmapPlanner.Plan;
 import com.boogilog.api.roadmap.plan.InitialRoadmapPlanner.PlannedBlock;
+import com.boogilog.api.roadmap.senior.SeniorCourses.Taken;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -156,6 +157,35 @@ class InitialRoadmapPlannerTest {
                 List.of(completed("R1", "전필", "A0", 2025, 1, 1), completed("R2", "전필", "A0", 2025, 2, 1)),
                 GraduationRuleSet.of(values), Map.of(), true).blocks()).extracting(PlannedBlock::courseCode)
                 .contains("CAP").doesNotContain("R3");
+    }
+
+    @Test
+    @DisplayName("같은 트랙 선배가 많이 들은 과목을 먼저 고르고, 진로가 비슷한 선배는 두 배로 세고, 이유에 적는다")
+    void prefersCoursesSeniorsTook() {
+        TrackCurriculum t = TrackCurriculum.of("T", "T트랙", List.of(
+                curriculum("T", "OLD", "지난 과목", "전선", 1, 1),
+                curriculum("T", "E1", "선택1", "전선", 2, 1), curriculum("T", "E2", "선택2", "전선", 2, 2),
+                curriculum("T", "E3", "선택3", "전선", 3, 1), curriculum("T", "E4", "선택4", "전선", 3, 2)));
+        GraduationRuleSet rules = GraduationRuleSet.of(Map.of(TRACK_CREDITS, 9.0));
+        Map<String, Map<String, Taken>> seniors = Map.of(
+                "T", Map.of("OLD", new Taken(9, 9, 9), "E2", new Taken(3, 0, 9), "E3", new Taken(2, 2, 9),
+                        "E4", new Taken(3, 1, 9)),
+                "X", Map.of("E1", new Taken(9, 9, 9))); // 다른 트랙 선배는 세지 않는다
+
+        // 학점이 9학점만 필요: 권장 학기가 지난 OLD 와 선배가 안 들은 E1 이 빠진다
+        Plan plan = InitialRoadmapPlanner.plan(2025, new Term(2026, 1), List.of(t), List.of(), rules, Map.of(), true,
+                null, seniors);
+        assertThat(plan.blocks()).extracting(PlannedBlock::courseCode).containsExactlyInAnyOrder("E2", "E3", "E4");
+        assertThat(find(plan, "E2").reason()).isEqualTo("T트랙 전선 · 권장 2학년 2학기 · 같은 트랙 선배 9명 중 3명이 수강");
+        assertThat(find(plan, "E3").reason())
+                .isEqualTo("T트랙 전선 · 권장 3학년 1학기 · 같은 트랙 선배 9명 중 2명이 수강");
+        assertThat(find(plan, "E4").reason())
+                .isEqualTo("T트랙 전선 · 권장 3학년 2학기 · 같은 트랙 선배 9명 중 3명이 수강");
+        // 3학점만 필요하면 2명이어도 둘 다 진로가 비슷한 E3(4점)이 3명이 들은 E2(3점)보다 먼저
+        Plan one = InitialRoadmapPlanner.plan(2025, new Term(2026, 1), List.of(t), List.of(),
+                GraduationRuleSet.of(Map.of(TRACK_CREDITS, 3.0)), Map.of(), true, null,
+                Map.of("T", Map.of("E2", new Taken(3, 0, 9), "E3", new Taken(2, 2, 9))));
+        assertThat(one.blocks()).extracting(PlannedBlock::courseCode).containsExactly("E3");
     }
 
     private static List<String> codes(List<com.boogilog.api.roadmap.school.CurriculumCourse> courses,
