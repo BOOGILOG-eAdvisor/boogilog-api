@@ -11,6 +11,7 @@ import java.util.List;
  * warnings   = 자동 배치 때 생긴 안내 (만들 때만)
  * shortfalls = 이 로드맵대로 다 들어도 모자란 졸업요건. 블록을 옮기거나 지울 때마다 다시 계산됨
  * tracks     = 이 로드맵의 1·2트랙. dataStatus 는 하나라도 자료가 없으면 UNSUPPORTED (전공 과목을 다 못 채움 → "준비 중" 안내)
+ * Block.unitId = 학점을 센 트랙 (교양·빈칸·비교과는 null), Block.trackLabel = 과목 이름 위에 작게 띄울 말 ("웹공학 전선", "교양")
  */
 public record RoadmapResponse(Long id, Long userId, String title, boolean isPrimary, String postgradPlan,
                               List<Semester> semesters, List<String> warnings,
@@ -25,6 +26,13 @@ public record RoadmapResponse(Long id, Long userId, String title, boolean isPrim
 
     public record Block(Long id, BlockType blockType, String courseCode, String programId, String title,
                         String category, Double credits, Double points, BlockStatus status, String reason,
-                        String note, int sortOrder) {
+                        String note, int sortOrder, String unitId, String trackLabel) {
+
+        public Block(Long id, BlockType blockType, String courseCode, String programId, String title,
+                     String category, Double credits, Double points, BlockStatus status, String reason,
+                     String note, int sortOrder) {
+            this(id, blockType, courseCode, programId, title, category, credits, points, status, reason, note,
+                    sortOrder, null, null);
+        }
     }
 }

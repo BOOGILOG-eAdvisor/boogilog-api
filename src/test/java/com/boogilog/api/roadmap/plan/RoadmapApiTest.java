@@ -1,5 +1,6 @@
 package com.boogilog.api.roadmap.plan;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.everyItem;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
@@ -114,6 +115,25 @@ class RoadmapApiTest {
                 .andExpect(jsonPath("$.shortfalls[?(@.area=='TRACK_BUCKET')].message")
                         .value("웹공학트랙 전필 3학점 더 들어야 해요"))
                 .andExpect(jsonPath("$.shortfalls[?(@.area=='TOTAL')].missing").value(1.0));
+    }
+
+    @Test
+    @DisplayName("과목마다 학점을 센 트랙과 이수구분을 이름표로 준다. 트랙별로 더하면 39학점씩이다")
+    void trackLabels() throws Exception {
+        String json = create(1, "{\"title\": \"이름표\"}").andReturn().getResponse()
+                .getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        String block = "$.semesters[*].blocks[?(@.courseCode=='%s')].trackLabel";
+        assertThat(JsonPath.<List<String>>read(json, block.formatted("V024004")))
+                .containsExactly("웹공학 전필");
+        assertThat(JsonPath.<List<String>>read(json, block.formatted("V022003")))
+                .containsExactly("빅데이터 전필");
+        assertThat(
+                JsonPath.<List<String>>read(json, "$.semesters[*].blocks[*].trackLabel")).contains("교양");
+        for (String unit : List.of("T038", "T036")) {
+            List<Number> credits = JsonPath.read(json, "$.semesters[*].blocks[?(@.unitId=='" + unit + "')].credits");
+            assertThat(credits.stream().mapToDouble(Number::doubleValue).sum())
+                    .isGreaterThanOrEqualTo(39.0);
+        }
     }
 
     @Test
