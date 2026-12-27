@@ -104,17 +104,36 @@ class RoadmapApiTest {
     }
 
     @Test
-    @DisplayName("전필 블록을 지우면 그 과목이 로드맵에 없다고 알려 준다")
+    @DisplayName("전필이 15학점 아래로 내려가면 모자란 학점만 알려 준다")
     void shortfallAfterDelete() throws Exception {
         ResultActions created = create(1, "{\"title\": \"지워 보기\"}");
         long roadmap = id(created, "$.id");
         long block = id(created, "$.semesters[4].blocks[0].id"); // 3-1 웹서버프로그래밍
         mvc.perform(delete("/roadmap-blocks/" + block).header("X-User-Id", 1)).andExpect(status().isNoContent());
         mvc.perform(get("/roadmaps/" + roadmap).header("X-User-Id", 1))
-                .andExpect(jsonPath("$.shortfalls[?(@.area=='REQUIRED_COURSE')].target").value("V024004"))
-                .andExpect(jsonPath("$.shortfalls[?(@.area=='REQUIRED_COURSE')].message")
-                        .value("웹공학트랙 전필 과목 '웹서버프로그래밍' 이(가) 로드맵에 없어요"))
+                .andExpect(jsonPath("$.shortfalls[?(@.area=='TRACK_BUCKET')].message")
+                        .value("웹공학트랙 전필 3학점 더 들어야 해요"))
                 .andExpect(jsonPath("$.shortfalls[?(@.area=='TOTAL')].missing").value(1.0));
+    }
+
+    @Test
+    @DisplayName("캡스톤디자인을 빼면 졸업 필수라고 경고하고, 두 트랙 중 하나라도 있으면 조용하다")
+    void capstoneIsRequired() throws Exception {
+        String created = create(1, "{\"title\": \"캡스톤\"}").andReturn().getResponse()
+                .getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        long roadmap = ((Number) JsonPath.read(created, "$.id")).longValue();
+        // 자동 배치에는 두 트랙 캡스톤이 다 들어 있다 → 하나만 빼면 CAPSTONE 경고 없음
+        List<Integer> web = JsonPath.read(created, "$.semesters[*].blocks[?(@.courseCode=='V024008')].id");
+        List<Integer> data = JsonPath.read(created, "$.semesters[*].blocks[?(@.courseCode=='V022008')].id");
+        mvc.perform(delete("/roadmap-blocks/" + web.get(0)).header("X-User-Id", 1)).andExpect(status().isNoContent());
+        mvc.perform(get("/roadmaps/" + roadmap).header("X-User-Id", 1))
+                .andExpect(jsonPath("$.shortfalls[*].area", not(hasItem("CAPSTONE"))));
+        mvc.perform(delete("/roadmap-blocks/" + data.get(0)).header("X-User-Id", 1)).andExpect(status().isNoContent());
+        String message = "캡스톤디자인은 졸업 필수예요. '웹공학 캡스톤디자인', '빅데이터 캡스톤디자인' 중 하나를 넣어 주세요";
+        mvc.perform(get("/roadmaps/" + roadmap).header("X-User-Id", 1))
+                .andExpect(jsonPath("$.shortfalls[?(@.area=='CAPSTONE')].message").value(message));
+        mvc.perform(get("/roadmaps/" + roadmap + "/check").header("X-User-Id", 1))
+                .andExpect(jsonPath("$.items[?(@.message==\"" + message + "\")].severity").value("WARNING"));
     }
 
     @Test
@@ -190,9 +209,9 @@ class RoadmapApiTest {
         create(7, "{\"title\": \"새내기\", \"track1Id\": \"T030\", \"track2Id\": \"T038\"}")
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.semesters[*].blocks[*].courseCode", hasItem("T027005")))
-                // 1-2 가 6학점뿐이라 학기당 18학점으로는 130학점까지 4학점 모자람
+                // 1-2 가 6학점뿐이라 학기당 18학점으로는 130학점까지 3학점 모자람
                 .andExpect(jsonPath("$.shortfalls[0].area").value("TOTAL"))
-                .andExpect(jsonPath("$.shortfalls[0].message").value("졸업학점 4학점이 모자라요"));
+                .andExpect(jsonPath("$.shortfalls[0].message").value("졸업학점 3학점이 모자라요"));
         create(7, "{\"title\": \"x\", \"track1Id\": \"T038\", \"track2Id\": \"T038\"}")
                 .andExpect(status().isBadRequest());
         create(99, "{\"title\": \"x\"}").andExpect(status().isNotFound());

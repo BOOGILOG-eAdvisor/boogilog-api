@@ -21,9 +21,12 @@ public final class RequirementKey {
     public static final String HONOR_MIN_CREDITS = "HONOR_MIN_CREDITS";
     /**
      * 전기·전필을 기준보다 많이 들은 학점을 전선으로 인정할지. 1 이거나 규칙이 없으면 인정, 0 이면 인정하지 않음.
-     * 인정 여부는 학교 확인 중인 가정이라 시드에는 아직 넣지 않았다.
+     * 인정하는 것은 팀 회의 결정이고 학교 문서에서는 아직 못 찾아서, 시드에는 넣지 않고 기본값(인정)으로 둔다.
      */
     public static final String CORE_EXCESS_AS_ELECTIVE = "CORE_EXCESS_AS_ELECTIVE";
+
+    /** 캡스톤디자인이 졸업 필수면 1. 시드에 없으면 입학연도로 정한다 (Capstone) */
+    public static final String CAPSTONE_REQUIRED = "CAPSTONE_REQUIRED";
 
     /** 융합전공Ⅰ = 1·2트랙 각각 39학점 */
     public static final String DOUBLE_TRACK = "융합전공Ⅰ";

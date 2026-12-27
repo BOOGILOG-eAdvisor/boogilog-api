@@ -40,14 +40,13 @@ class GraduationGapCheckerTest {
     }
 
     @Test
-    @DisplayName("전필을 빼면 '전필 3학점 더'와 그 과목이 없다는 안내, 빈칸이 모자라면 교양·졸업학점 부족")
+    @DisplayName("전필을 빼면 '전필 3학점 더', 빈칸이 모자라면 교양·졸업학점 부족")
     void reportsMissing() {
         List<Shortfall> result = check(List.of(new PlannedCourse("E1", "선택1", 3)), 0, 0);
         assertThat(result).extracting(Shortfall::message).containsExactly(
                 "졸업학점 9학점이 모자라요",
                 "교양 3학점 더 들어야 해요",
-                "웹트랙 전필 3학점 더 들어야 해요",
-                "웹트랙 전필 과목 '필수2' 이(가) 로드맵에 없어요");
+                "웹트랙 전필 3학점 더 들어야 해요");
     }
 
     @Test

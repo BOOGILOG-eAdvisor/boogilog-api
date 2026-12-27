@@ -56,6 +56,10 @@ public class AcademicSummaryService {
             notes.add("1·2트랙을 아직 고르지 않아 전공 학점을 트랙별로 나누지 못했어요");
         }
 
+        if (SharedFoundation.appliesTo(tracks)) {
+            notes.add("두 트랙의 전공기초 과목이 같아서 한 트랙은 전공기초가 0학점이어도 돼요. 대신 트랙마다 39학점은 채워야 해요");
+        }
+
         String completionType = trackLoader.completionType(trackIds);
         List<GraduationRequirement> all = requirementRepository.findAll();
         GraduationRuleSet rules = GraduationRuleSet.from(all, profile.getAdmissionYear(),
@@ -69,6 +73,15 @@ public class AcademicSummaryService {
         CreditAnalyzer.Result r = CreditAnalyzer.analyze(
                 completionRepository.findByUserIdOrderByAcademicYearAscSemesterAscIdAsc(userId), tracks, rules,
                 completionService.curriculumCredits());
+
+        for (CreditAnalyzer.TrackProgress t : r.tracks()) {
+            t.details().stream().filter(b -> "전필".equals(b.category()) && b.required() != null && b.remaining() <= 0)
+                    .forEach(b -> notes.add(t.name() + " 전필 " + b.required().intValue() + "학점을 다 채웠어요"));
+        }
+
+        if (!r.missingCapstones().isEmpty()) {
+            notes.add("캡스톤디자인은 졸업 필수라 두 트랙 중 한 곳에서 꼭 하나 들어야 해요");
+        }
 
         Term current = Term.of(LocalDate.now(clock));
         ExtracurricularCalculator.Result points = ExtracurricularCalculator.calculate(

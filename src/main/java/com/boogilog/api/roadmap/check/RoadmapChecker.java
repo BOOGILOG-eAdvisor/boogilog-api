@@ -154,8 +154,7 @@ public final class RoadmapChecker {
 
         // 6. 졸업요건
         for (Shortfall sf : in.shortfalls()) {
-            items.add(new Item(Type.GRADUATION, Severity.WARNING, null, null, null,
-                    "REQUIRED_COURSE".equals(sf.area()) ? sf.target() : null, sf.message()));
+            items.add(new Item(Type.GRADUATION, Severity.WARNING, null, null, null, null, sf.message()));
         }
 
         items.sort(Comparator.comparingInt((Item i) -> i.severity().ordinal())

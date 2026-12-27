@@ -24,7 +24,7 @@ public final class GraduationGapChecker {
     private GraduationGapChecker() {
     }
 
-    /** area: TOTAL / GENERAL / MAJOR / TRACK / TRACK_BUCKET / REQUIRED_COURSE */
+    /** area: TOTAL / GENERAL / MAJOR / TRACK / TRACK_BUCKET / CAPSTONE */
     public record Shortfall(String area, String target, double missing, String message) {
     }
 
@@ -58,9 +58,10 @@ public final class GraduationGapChecker {
                         t.name() + " " + fmt(t.remaining()) + "학점 더 들어야 해요"));
             }
         }
-        for (CreditAnalyzer.MissingCourse c : planned.missingRequiredCourses()) {
-            result.add(new Shortfall("REQUIRED_COURSE", c.courseCode(), 0,
-                    c.track() + " 전필 과목 '" + c.name() + "' 이(가) 로드맵에 없어요"));
+        if (!planned.missingCapstones().isEmpty()) {
+            List<String> names = planned.missingCapstones();
+            result.add(new Shortfall("CAPSTONE", "캡스톤디자인", 0, "캡스톤디자인은 졸업 필수예요. '"
+                    + String.join("', '", names) + (names.size() > 1 ? "' 중 하나를" : "' 과목을") + " 넣어 주세요"));
         }
         return result;
     }

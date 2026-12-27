@@ -8,6 +8,7 @@ import static com.boogilog.api.roadmap.plan.InitialRoadmapPlanner.year;
 
 import com.boogilog.api.roadmap.completion.CompletionStatus;
 import com.boogilog.api.roadmap.completion.CourseCompletion;
+import com.boogilog.api.roadmap.graduation.Capstone;
 import com.boogilog.api.roadmap.graduation.CreditAnalyzer;
 import com.boogilog.api.roadmap.graduation.GraduationGapChecker;
 import com.boogilog.api.roadmap.graduation.GraduationGapChecker.PlannedCourse;
@@ -40,7 +41,7 @@ import java.util.stream.IntStream;
  * 2. 선배 로드맵에서 fromYear 학년부터 하나씩 본다.
  *    이미 들은 과목·듣는 중인 과목·두 번 나온 과목·내 트랙에 없는 전공은 뺀다(REMOVE).
  *    최근 해에 개설 기록이 없는 과목은 같은 학점의 빈칸으로 바꾼다(EMPTY). 교양은 그대로 가져온다.
- * 3. 내 트랙의 안 들은 전필과 모자란 전기, 확인된 선수과목을 더하고(ADD), 그래도 트랙 학점이 모자라면 전선을 더한다.
+ * 3. 내 트랙의 모자란 전필(기준 15학점까지)·전기, 확인된 선수과목을 더하고(ADD), 그래도 트랙 학점이 모자라면 전선을 더한다.
  * 4. 선배가 들은 학기를 먼저 시도하고, 지난 학기·개설 학기·선수과목·학점 한도에 걸리면 옮긴다(MOVE).
  *    자리는 내 전필·전기 → 선배의 다른 과목 → 더 넣는 전선 → 빈칸 순으로 준다.
  *    끝까지 자리가 없으면 필수는 4-2 에 넣고 경고, 나머지는 뺀다.
@@ -232,7 +233,7 @@ public final class ForkPlanner {
                                         : in.creditLookup().getOrDefault(code, InitialRoadmapPlanner.EMPTY_BLOCK_CREDITS);
                                 Item item = new Item(code, b.title(), credits, general, isRequired(code), at, at,
                                         in.sourceName() + " 로드맵");
-                                if (in.courses().notOffered(code)) {
+                                if (in.courses().notOffered(code) && !neededCapstone(code)) {
                                     dropped.add(key);
                                     closed.add(item);
                                 } else {
@@ -247,6 +248,12 @@ public final class ForkPlanner {
             if (unknown > 0) {
                 warnings.add("교양 등 " + unknown + "과목은 개설 자료가 없어서 지금 열리는지 확인하지 못했어요");
             }
+        }
+
+        /** 캡스톤디자인은 졸업 필수라 개설 기록이 없어도 빈칸으로 바꾸지 않는다 */
+        private boolean neededCapstone(String code) {
+            return in.rules().capstoneRequired() && in.tracks().stream()
+                    .anyMatch(t -> t.contains(code) && Capstone.isCapstone(t.byCode().get(code)));
         }
 
         private boolean isRequired(String code) {
@@ -295,12 +302,14 @@ public final class ForkPlanner {
             have.addAll(dropped);
             fromSenior.forEach(i -> have.add(i.key()));
             List<Item> result = new ArrayList<>();
-            for (TrackCurriculum t : in.tracks()) {
-                for (CurriculumCourse cc : t.byCode().values()) {
-                    if ("전필".equals(cc.getCompletionCategory()) && have.add(cc.getCourseCode())) {
-                        result.add(added(cc, true, t.name() + (earlierInSource.contains(cc.getCourseCode())
-                                ? " 전필인데 선배는 더 일찍 들었고 나는 아직 안 들음" : " 전필인데 원본에 없음")));
-                    }
+            CreditAnalyzer.Result before = analyze(fromSenior);
+            for (int i = 0; i < in.tracks().size(); i++) {
+                TrackCurriculum t = in.tracks().get(i);
+                for (CurriculumCourse cc : InitialRoadmapPlanner.pickRequired(t, in.tracks(), have,
+                        before.tracks().get(i).remainingOf("전필"), in.rules(), firstSlot, in.courses()::notOffered)) {
+                    have.add(cc.getCourseCode());
+                    result.add(added(cc, true, t.name() + (earlierInSource.contains(cc.getCourseCode())
+                            ? " 전필인데 선배는 더 일찍 들었고 나는 아직 안 들음" : " 전필인데 원본에 없음")));
                 }
             }
             List<Item> all = new ArrayList<>(fromSenior);
@@ -324,11 +333,12 @@ public final class ForkPlanner {
             for (int i = 0; i < in.tracks().size(); i++) {
                 TrackCurriculum t = in.tracks().get(i);
                 List<CurriculumCourse> options = t.byCode().values().stream()
-                        .filter(cc -> "전선".equals(cc.getCompletionCategory()))
+                        .filter(cc -> InitialRoadmapPlanner.countsAsElective(cc, in.rules()))
                         .filter(cc -> !in.courses().notOffered(cc.getCourseCode()))
                         .filter(cc -> !taken(cc.getCourseCode()) && !pool.containsKey(cc.getCourseCode()))
                         .sorted(Comparator.comparingInt((CurriculumCourse cc) ->
-                                        InitialRoadmapPlanner.recommendedSlot(cc) < firstSlot ? 1 : 0)
+                                        "전선".equals(cc.getCompletionCategory()) ? 0 : 1)
+                                .thenComparingInt(cc -> InitialRoadmapPlanner.recommendedSlot(cc) < firstSlot ? 1 : 0)
                                 .thenComparingInt(InitialRoadmapPlanner::recommendedSlot))
                         .toList();
                 for (CurriculumCourse cc : options) {
@@ -338,7 +348,7 @@ public final class ForkPlanner {
                     if (enough) {
                         break;
                     }
-                    Item item = added(cc, false, t.name() + " 학점이 모자라서 넣은 전선");
+                    Item item = added(cc, false, t.name() + " 학점이 모자라서 넣은 " + cc.getCompletionCategory());
                     pool.put(item.key(), item);
                     place(item, new HashSet<>());
                 }

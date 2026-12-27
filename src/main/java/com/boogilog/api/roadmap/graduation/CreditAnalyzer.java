@@ -28,10 +28,14 @@ import java.util.stream.Collectors;
  *      ① 그 트랙에서 전기·전필이고 그 구분이 아직 모자란 트랙 (필수 구분이 채우기 더 어려우니까)
  *      ② 그 트랙에서 전선이고 전선이 아직 모자란 트랙
  *      ③ 트랙 합계(39)가 더 많이 모자란 트랙 → 그래도 같으면 1트랙
+ *    이렇게 나눈 뒤, 겹치는 과목을 다른 트랙으로 옮겨서 남은 학점이 줄면 옮긴다.
  *    한 과목은 한 트랙에만 들어간다 (두 번 세지 않음).
  * 4. 이수구분은 학생이 들은 당시 값이 아니라 그 트랙 교육과정 기준이다 (웹프로그래밍: 웹공학 전필, 빅데이터 전선).
- * 5. 전기·전필을 기준보다 많이 들으면 넘친 학점은 전선으로 인정한다 (가정, 학교 확인 중).
+ * 5. 전기·전필을 기준보다 많이 들으면 넘친 학점은 전선으로 인정한다 (팀 회의 결정. 학교 문서에서는 아직 못 찾음).
  *    인정하지 않는다고 확인되면 CORE_EXCESS_AS_ELECTIVE 규칙을 0 으로 넣으면 된다.
+ * 6. 전필은 과목을 전부 듣는 것이 아니라 기준 학점(15)만 채우면 된다. 다 채우면 안 들은 전필은 알리지 않는다.
+ * 7. 전공기초 과목이 같은 두 트랙(SharedFoundation)은 한 트랙의 전기 기준을 0 으로 본다.
+ *    트랙 소계 39 는 그대로라서 빠진 전기 학점만큼 전선 기준이 늘어난다 (3+15+21 → 0+15+24).
  */
 public final class CreditAnalyzer {
 
@@ -45,6 +49,12 @@ public final class CreditAnalyzer {
 
     public record TrackProgress(String unitId, String name, double earned, Double required, Double remaining,
                                 List<Bucket> details) {
+
+        /** 그 이수구분의 남은 학점. 확인된 기준이 없으면 null */
+        public Double remainingOf(String category) {
+            return details.stream().filter(b -> b.category().equals(category)).findFirst()
+                    .map(Bucket::remaining).orElse(null);
+        }
     }
 
     public record MissingCourse(String courseCode, String name, String track, int recommendedYear,
@@ -53,24 +63,44 @@ public final class CreditAnalyzer {
 
     public record Result(double earnedCredits, double inProgressCredits, double generalCredits,
                          double majorCredits, double unassignedCredits, List<TrackProgress> tracks,
-                         List<MissingCourse> missingRequiredCourses, Double gpa, Double majorGpa) {
+                         List<MissingCourse> missingRequiredCourses, List<String> missingCapstones, Double gpa, Double majorGpa) {
     }
 
     public static Result analyze(List<CourseCompletion> completions, List<TrackCurriculum> tracks,
                                  GraduationRuleSet rules, Map<String, Double> creditLookup) {
         List<CourseCompletion> latest = latestCompleted(completions);
-        List<CourseCompletion> passed = latest.stream().filter(c -> !isFail(c)).toList();
+        List<CourseCompletion> passed = passed(latest);
 
         double earned = sum(passed);
         double general = sum(passed.stream().filter(CourseCompletion::isGeneral).toList());
 
-        // 전공 과목을 트랙에 나누기
+        Split split = split(passed, tracks, rules);
+        // 전필이 남았는지는 듣는 중인 과목까지 들은 것으로 보고 정한다
+        List<TrackProgress> afterThisTerm = split(passed(latestCompleted(GraduationGapChecker.assumeCompleted(
+                completions, List.of(), creditLookup))), tracks, rules).tracks();
+
+        double inProgress = completions.stream()
+                .filter(c -> c.getCompletionStatus() == CompletionStatus.IN_PROGRESS)
+                .mapToDouble(c -> CourseCompletionService.creditsOf(c, creditLookup)).sum();
+
+        return new Result(round(earned), round(inProgress), round(general), round(split.major()),
+                round(split.unassigned()), split.tracks(), missingRequired(completions, tracks, afterThisTerm),
+                Capstone.missing(tracks, takenCodes(completions), rules),
+                gpa(latest), gpa(latest.stream().filter(c -> !c.isGeneral()).toList()));
+    }
+
+    private record Split(List<TrackProgress> tracks, double major, double unassigned) {
+    }
+
+    /** 통과한 전공 과목을 트랙에 나누기 */
+    private static Split split(List<CourseCompletion> passed, List<TrackCurriculum> tracks, GraduationRuleSet rules) {
         List<Map<String, Double>> bucketEarned = new ArrayList<>();
         tracks.forEach(t -> bucketEarned.add(new LinkedHashMap<>()));
         double unassigned = 0;
         List<CourseCompletion> major = passed.stream().filter(c -> !c.isGeneral())
                 .sorted(Comparator.comparingInt(c -> candidates(c, tracks).size() > 1 ? 1 : 0))
                 .toList();
+        List<Shared> shared = new ArrayList<>();
         for (CourseCompletion c : major) {
             List<Integer> cand = candidates(c, tracks);
             if (cand.isEmpty()) {
@@ -80,23 +110,69 @@ public final class CreditAnalyzer {
             int chosen = cand.size() == 1 ? cand.get(0) : choose(c, cand, tracks, bucketEarned, rules);
             String category = tracks.get(chosen).categoryOf(c.getMatchCode());
             bucketEarned.get(chosen).merge(category, c.credits(), Double::sum);
+            if (cand.size() > 1) {
+                shared.add(new Shared(c, cand, chosen));
+            }
         }
+        List<TrackProgress> progress = improve(shared, tracks, bucketEarned, rules);
+        return new Split(progress, progress.stream().mapToDouble(TrackProgress::earned).sum(), unassigned);
+    }
 
+    /** 두 트랙에 다 있는 과목과, 지금 넣어 둔 트랙 */
+    private record Shared(CourseCompletion course, List<Integer> candidates, int track) {
+    }
+
+    /** 겹치는 과목을 다른 트랙으로 옮겼을 때 남은 학점 합계가 줄면 옮긴다. 더 줄지 않을 때까지 되풀이 */
+    private static List<TrackProgress> improve(List<Shared> shared, List<TrackCurriculum> tracks,
+                                               List<Map<String, Double>> bucketEarned, GraduationRuleSet rules) {
+        List<TrackProgress> best = progress(tracks, bucketEarned, rules);
+        boolean moved = true;
+        while (moved && remainingSum(best) > 0) {
+            moved = false;
+            for (int k = 0; k < shared.size(); k++) {
+                Shared s = shared.get(k);
+                for (int to : s.candidates()) {
+                    int from = shared.get(k).track();
+                    if (to == from) {
+                        continue;
+                    }
+                    move(s.course(), from, to, tracks, bucketEarned);
+                    List<TrackProgress> next = progress(tracks, bucketEarned, rules);
+                    if (remainingSum(next) < remainingSum(best)) {
+                        best = next;
+                        shared.set(k, new Shared(s.course(), s.candidates(), to));
+                        moved = true;
+                    } else {
+                        move(s.course(), to, from, tracks, bucketEarned);
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    private static void move(CourseCompletion c, int from, int to, List<TrackCurriculum> tracks,
+                             List<Map<String, Double>> bucketEarned) {
+        bucketEarned.get(from).merge(tracks.get(from).categoryOf(c.getMatchCode()), -c.credits(), Double::sum);
+        bucketEarned.get(to).merge(tracks.get(to).categoryOf(c.getMatchCode()), c.credits(), Double::sum);
+    }
+
+    private static double remainingSum(List<TrackProgress> progress) {
+        return progress.stream().mapToDouble(p -> p.remaining() == null ? 0 : p.remaining()).sum();
+    }
+
+    private static List<TrackProgress> progress(List<TrackCurriculum> tracks, List<Map<String, Double>> bucketEarned,
+                                                GraduationRuleSet rules) {
         List<TrackProgress> progress = new ArrayList<>();
-        double majorEarned = 0;
+        int exempt = SharedFoundation.exemptTrack(tracks, bucketEarned).orElse(-1);
         for (int i = 0; i < tracks.size(); i++) {
-            TrackProgress p = trackProgress(tracks.get(i), bucketEarned.get(i), rules);
-            majorEarned += p.earned();
-            progress.add(p);
+            progress.add(trackProgress(tracks.get(i), bucketEarned.get(i), rules, i == exempt));
         }
+        return progress;
+    }
 
-        double inProgress = completions.stream()
-                .filter(c -> c.getCompletionStatus() == CompletionStatus.IN_PROGRESS)
-                .mapToDouble(c -> CourseCompletionService.creditsOf(c, creditLookup)).sum();
-
-        return new Result(round(earned), round(inProgress), round(general), round(majorEarned),
-                round(unassigned), progress, missingRequired(completions, tracks),
-                gpa(latest), gpa(latest.stream().filter(c -> !c.isGeneral()).toList()));
+    private static List<CourseCompletion> passed(List<CourseCompletion> latest) {
+        return latest.stream().filter(c -> !isFail(c)).toList();
     }
 
     /** 과목별로 마지막 COMPLETED 기록 하나만 남긴다 */
@@ -147,7 +223,7 @@ public final class CreditAnalyzer {
     }
 
     private static TrackProgress trackProgress(TrackCurriculum track, Map<String, Double> buckets,
-                                               GraduationRuleSet rules) {
+                                               GraduationRuleSet rules, boolean foundationExempt) {
         double total = buckets.values().stream().mapToDouble(Double::doubleValue).sum();
         // 전기·전필 초과분은 전선으로 넘긴다 (인정하지 않는 규칙이면 안 넘김)
         boolean excessCounts = rules.coreExcessCountsAsElective();
@@ -156,7 +232,7 @@ public final class CreditAnalyzer {
         List<Bucket> details = new ArrayList<>();
         for (String category : TRACK_CATEGORIES) {
             double got = buckets.getOrDefault(category, 0.0);
-            Double required = rules.get(bucketKey(category));
+            Double required = requiredOf(category, rules, foundationExempt);
             double counted = "전선".equals(category) ? got + overflow : got;
             if (excessCounts && required != null && !"전선".equals(category) && got > required) {
                 overflow += got - required;
@@ -171,16 +247,45 @@ public final class CreditAnalyzer {
                 required == null ? null : round(Math.max(required - total, bucketGaps)), details);
     }
 
-    /** 각 트랙 전필 중 아직 안 들은 과목 (수강 중인 과목은 빼고) */
-    private static List<MissingCourse> missingRequired(List<CourseCompletion> completions,
-                                                       List<TrackCurriculum> tracks) {
+    /** 이수구분별 기준 학점. 전기를 면제받는 트랙은 전기 0, 대신 그만큼 전선이 는다 */
+    private static Double requiredOf(String category, GraduationRuleSet rules, boolean foundationExempt) {
+        Double required = rules.get(bucketKey(category));
+        Double foundation = rules.get(TRACK_FOUNDATION_CREDITS);
+        if (!foundationExempt || required == null || foundation == null) {
+            return required;
+        }
+        return switch (category) {
+            case "전기" -> 0.0;
+            case "전선" -> required + foundation;
+            default -> required;
+        };
+    }
+
+    /** 들었거나 듣는 중인 과목 */
+    private static Set<String> takenCodes(List<CourseCompletion> completions) {
         Set<String> taken = new HashSet<>();
         completions.stream()
                 .filter(c -> c.getCompletionStatus() == CompletionStatus.IN_PROGRESS
                         || (c.getCompletionStatus() == CompletionStatus.COMPLETED && !isFail(c)))
                 .forEach(c -> taken.add(c.getMatchCode()));
+        return taken;
+    }
+
+    /**
+     * 전필 학점이 모자란 트랙에서 고를 수 있는, 아직 안 들은 전필 (수강 중인 과목은 빼고).
+     * 전필은 전부가 아니라 기준 학점(15)만 채우면 되므로, 다 채운 트랙은 안 들은 전필이 있어도 비어 있다.
+     */
+    private static List<MissingCourse> missingRequired(List<CourseCompletion> completions,
+                                                       List<TrackCurriculum> tracks,
+                                                       List<TrackProgress> progress) {
+        Set<String> taken = takenCodes(completions);
         List<MissingCourse> missing = new ArrayList<>();
-        for (TrackCurriculum t : tracks) {
+        for (int i = 0; i < tracks.size(); i++) {
+            TrackCurriculum t = tracks.get(i);
+            Double remaining = progress.get(i).remainingOf("전필");
+            if (remaining != null && remaining <= 0) {
+                continue;
+            }
             for (CurriculumCourse cc : t.byCode().values()) {
                 if ("전필".equals(cc.getCompletionCategory()) && !taken.contains(cc.getCourseCode())) {
                     missing.add(new MissingCourse(cc.getCourseCode(), cc.getReportedCourseName(), t.name(),
