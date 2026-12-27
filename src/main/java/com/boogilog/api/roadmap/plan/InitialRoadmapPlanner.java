@@ -13,6 +13,7 @@ import com.boogilog.api.roadmap.graduation.Term;
 import com.boogilog.api.roadmap.graduation.TrackCurriculum;
 import com.boogilog.api.roadmap.recommend.Josa;
 import com.boogilog.api.roadmap.school.CurriculumCourse;
+import com.boogilog.api.roadmap.senior.SeniorCourses.Taken;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -20,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.function.ToIntFunction;
 
 /**
  * 초기 로드맵 자동 배치 (순수 로직, DB 없이 테스트 가능). 학기는 1-1 ~ 4-2 의 8칸.
@@ -33,6 +35,7 @@ import java.util.function.Predicate;
  *    ② 그다음 트랙별로 전선을 트랙 합계(39)를 채울 만큼만 (전기·전필 초과분을 전선으로 인정하지 않는 규칙이면 전선 기준 21도 채움).
  *    두 트랙에 다 있는 과목은 한 번만 넣고 먼저 넣은 트랙에 센다.
  *    전선은 권장 학기가 아직 안 지난 과목을 먼저 고른다. 전선 과목이 동나면 남은 전필로 채운다.
+ *    전필도 전선도 권장 학기 조건이 같으면 같은 트랙 선배가 많이 들은 과목(진로가 비슷한 선배는 두 배)을 먼저 고르고, 몇 명이 들었는지 추천 이유에 적는다.
  * 4. 과목을 권장 학기 칸에 넣는다. 권장 학기가 지났으면 같은 학기(1학기/2학기) 중 가장 가까운 앞으로의 칸에,
  *    칸이 학기당 최대 학점(18)을 넘으면 다음 같은 학기 칸으로 민다. 그래도 없으면 아무 빈 칸, 끝까지 없으면 4-2에 넣고 경고.
  *    학기당 최대 학점은 학생이 고른 학점(드롭다운)과 학교 한도(18) 중 작은 값.
@@ -73,6 +76,15 @@ public final class InitialRoadmapPlanner {
     public static Plan plan(int admissionYear, Term current, List<TrackCurriculum> tracks,
                             List<CourseCompletion> completions, GraduationRuleSet rules,
                             Map<String, Double> creditLookup, boolean fillFuture, Integer wantedCredits) {
+        return plan(admissionYear, current, tracks, completions, rules, creditLookup, fillFuture, wantedCredits,
+                Map.of());
+    }
+
+    /** seniorTaken: 트랙 id → 과목코드 → 그 과목을 들은 같은 트랙 선배 수 (없으면 선배를 반영하지 않음) */
+    public static Plan plan(int admissionYear, Term current, List<TrackCurriculum> tracks,
+                            List<CourseCompletion> completions, GraduationRuleSet rules,
+                            Map<String, Double> creditLookup, boolean fillFuture, Integer wantedCredits,
+                            Map<String, Map<String, Taken>> seniorTaken) {
         List<PlannedBlock> blocks = new ArrayList<>();
         List<String> warnings = new ArrayList<>();
         double maxCredits = rules.get(MAX_CREDITS_PER_SEMESTER) != null
@@ -137,11 +149,13 @@ public final class InitialRoadmapPlanner {
         double[] plannedCore = new double[tracks.size()];
         // 3-1. 모든 트랙의 모자란 전필·전기를 먼저 고른다 (다른 트랙 전선으로 먼저 잡히지 않게)
         for (int i = 0; i < tracks.size(); i++) {
+            Map<String, Taken> popular = seniorTaken.getOrDefault(tracks.get(i).unitId(), Map.of());
             double foundationGap = remainingOf(done.tracks().get(i), "전기");
             Set<String> have = new HashSet<>(taken);
             have.addAll(chosen);
             List<CurriculumCourse> picked = new ArrayList<>(pickRequired(tracks.get(i), tracks, have,
-                    done.tracks().get(i).remainingOf("전필"), rules, firstSlot, code -> false));
+                    done.tracks().get(i).remainingOf("전필"), rules, firstSlot, code -> false,
+                    code -> popular.getOrDefault(code, Taken.NONE).weight()));
             for (CurriculumCourse cc : tracks.get(i).byCode().values()) {
                 if (foundationGap > 0 && "전기".equals(cc.getCompletionCategory())
                         && !have.contains(cc.getCourseCode())) {
@@ -159,6 +173,7 @@ public final class InitialRoadmapPlanner {
         Double trackRequired = rules.get(TRACK_CREDITS);
         for (int i = 0; i < tracks.size(); i++) {
             TrackCurriculum t = tracks.get(i);
+            Map<String, Taken> popular = seniorTaken.getOrDefault(t.unitId(), Map.of());
             if (trackRequired == null) {
                 warnings.add(t.name() + " 이수학점 기준이 확인 전이라 전선은 넣지 않았어요");
                 continue;
@@ -173,6 +188,7 @@ public final class InitialRoadmapPlanner {
                     .filter(cc -> !taken.contains(cc.getCourseCode()) && !chosen.contains(cc.getCourseCode()))
                     .sorted(Comparator.comparingInt((CurriculumCourse cc) -> "전선".equals(cc.getCompletionCategory()) ? 0 : 1)
                             .thenComparingInt(cc -> recommendedSlot(cc) < firstSlot ? 1 : 0)
+                            .thenComparingInt(cc -> -popular.getOrDefault(cc.getCourseCode(), Taken.NONE).weight())
                             .thenComparingInt(InitialRoadmapPlanner::recommendedSlot))
                     .toList();
             for (CurriculumCourse cc : options) {
@@ -191,7 +207,10 @@ public final class InitialRoadmapPlanner {
         }
 
         // 4. 칸에 넣기: 필수(전기·전필) 먼저, 권장 학기 순
-        Comparator<Candidate> byRecommended = Comparator.comparingInt(c -> recommendedSlot(c.course()));
+        // 권장 학기가 같으면 선배가 많이 들은 과목이 먼저 자리를 잡는다
+        Comparator<Candidate> byRecommended = Comparator.comparingInt((Candidate c) -> recommendedSlot(c.course()))
+                .thenComparingInt(c -> -seniorTaken.getOrDefault(c.track().unitId(), Map.of())
+                        .getOrDefault(c.course().getCourseCode(), Taken.NONE).weight());
         List<Candidate> ordered = new ArrayList<>(core.stream().sorted(byRecommended).toList());
         ordered.addAll(electives.stream().sorted(byRecommended).toList());
         int overflow = 0;
@@ -202,7 +221,8 @@ public final class InitialRoadmapPlanner {
             int preferred = Math.max(firstSlot, wanted);
             int slot = findSlot(load, preferred, cc.getRecommendedSemester(), credits, cap);
             String reason = c.track().name() + " " + cc.getCompletionCategory() + " · 권장 "
-                    + cc.getRecommendedYear() + "학년 " + cc.getRecommendedSemester() + "학기";
+                    + cc.getRecommendedYear() + "학년 " + cc.getRecommendedSemester() + "학기"
+                    + seniorReason(seniorTaken.getOrDefault(c.track().unitId(), Map.of()).get(cc.getCourseCode()));
             String note = null;
             if (slot < 0) {
                 slot = SLOTS - 1;
@@ -234,13 +254,20 @@ public final class InitialRoadmapPlanner {
         return new Plan(blocks, warnings);
     }
 
+    /** 예: " · 같은 트랙 선배 12명 중 9명이 수강" */
+    private static String seniorReason(Taken taken) {
+        return taken == null || taken.total() == 0 ? ""
+                : " · 같은 트랙 선배 " + taken.seniors() + "명 중 " + taken.total() + "명이 수강";
+    }
+
     /**
      * 안 들은 전필 중 gap 학점만큼만 고른다. 캡스톤디자인이 없으면 gap 을 다 채웠어도 하나는 꼭 고른다. gap 이 null 이면 확인된 기준이 없는 것이라 전부.
-     * 순서: 캡스톤디자인 하나 → 열리는 과목 → 권장 학기가 안 지난 과목 → 이른 학기.
+     * 순서: 캡스톤디자인 하나 → 열리는 과목 → 권장 학기가 안 지난 과목 → 선배가 많이 들은 과목(popularity) → 이른 학기.
      */
     public static List<CurriculumCourse> pickRequired(TrackCurriculum track, List<TrackCurriculum> all,
                                                       Set<String> have, Double gap, GraduationRuleSet rules,
-                                                      int firstSlot, Predicate<String> notOffered) {
+                                                      int firstSlot, Predicate<String> notOffered,
+                                                      ToIntFunction<String> popularity) {
         List<CurriculumCourse> options = new ArrayList<>(track.byCode().values().stream()
                 .filter(cc -> "전필".equals(cc.getCompletionCategory()) && !have.contains(cc.getCourseCode())).toList());
         if (gap == null) {
@@ -248,6 +275,7 @@ public final class InitialRoadmapPlanner {
         }
         options.sort(Comparator.comparingInt((CurriculumCourse cc) -> notOffered.test(cc.getCourseCode()) ? 1 : 0)
                 .thenComparingInt(cc -> recommendedSlot(cc) < firstSlot ? 1 : 0)
+                .thenComparingInt(cc -> -popularity.applyAsInt(cc.getCourseCode()))
                 .thenComparingInt(InitialRoadmapPlanner::recommendedSlot));
         List<CurriculumCourse> picked = new ArrayList<>();
         if (!Capstone.missing(all, have, rules).isEmpty()) {

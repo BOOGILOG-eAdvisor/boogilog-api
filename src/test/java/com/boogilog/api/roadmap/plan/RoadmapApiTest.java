@@ -79,7 +79,8 @@ class RoadmapApiTest {
                 .andExpect(jsonPath("$.semesters[4].year").value(3))
                 .andExpect(jsonPath("$.semesters[4].blocks[0].courseCode").value("V024004"))
                 .andExpect(jsonPath("$.semesters[4].blocks[0].category").value("전필"))
-                .andExpect(jsonPath("$.semesters[4].blocks[0].reason").value("웹공학트랙 전필 · 권장 3학년 1학기"))
+                .andExpect(jsonPath("$.semesters[4].blocks[0].reason").value("웹공학트랙 전필 · 권장 3학년 1학기"
+                        + " · 같은 트랙 선배 3명 중 3명이 수강"))
                 // 데이터마이닝은 웹공학에선 전선이지만 빅데이터에선 전필 → 전필로 표시
                 .andExpect(jsonPath("$.semesters[*].blocks[?(@.courseCode=='V022003')].category").value("전필"))
                 // 학기당 18학점 넘는 학기 없음

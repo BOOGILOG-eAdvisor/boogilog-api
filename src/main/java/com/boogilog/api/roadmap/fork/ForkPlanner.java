@@ -306,7 +306,8 @@ public final class ForkPlanner {
             for (int i = 0; i < in.tracks().size(); i++) {
                 TrackCurriculum t = in.tracks().get(i);
                 for (CurriculumCourse cc : InitialRoadmapPlanner.pickRequired(t, in.tracks(), have,
-                        before.tracks().get(i).remainingOf("전필"), in.rules(), firstSlot, in.courses()::notOffered)) {
+                        before.tracks().get(i).remainingOf("전필"), in.rules(), firstSlot, in.courses()::notOffered,
+                        code -> 0)) {
                     have.add(cc.getCourseCode());
                     result.add(added(cc, true, t.name() + (earlierInSource.contains(cc.getCourseCode())
                             ? " 전필인데 선배는 더 일찍 들었고 나는 아직 안 들음" : " 전필인데 원본에 없음")));
