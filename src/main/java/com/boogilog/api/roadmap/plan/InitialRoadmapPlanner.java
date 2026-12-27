@@ -5,6 +5,7 @@ import static com.boogilog.api.roadmap.graduation.RequirementKey.*;
 import com.boogilog.api.roadmap.completion.CompletionStatus;
 import com.boogilog.api.roadmap.completion.CourseCompletion;
 import com.boogilog.api.roadmap.completion.CourseCompletionService;
+import com.boogilog.api.roadmap.graduation.Capstone;
 import com.boogilog.api.roadmap.graduation.CreditAnalyzer;
 import com.boogilog.api.roadmap.graduation.GraduationGapChecker;
 import com.boogilog.api.roadmap.graduation.GraduationRuleSet;
@@ -140,7 +141,7 @@ public final class InitialRoadmapPlanner {
             Set<String> have = new HashSet<>(taken);
             have.addAll(chosen);
             List<CurriculumCourse> picked = new ArrayList<>(pickRequired(tracks.get(i), tracks, have,
-                    done.tracks().get(i).remainingOf("전필"), firstSlot, code -> false));
+                    done.tracks().get(i).remainingOf("전필"), rules, firstSlot, code -> false));
             for (CurriculumCourse cc : tracks.get(i).byCode().values()) {
                 if (foundationGap > 0 && "전기".equals(cc.getCompletionCategory())
                         && !have.contains(cc.getCourseCode())) {
@@ -234,13 +235,12 @@ public final class InitialRoadmapPlanner {
     }
 
     /**
-     * 안 들은 전필 중 gap 학점만큼만 고른다. gap 이 null 이면 확인된 기준이 없는 것이라 전부.
+     * 안 들은 전필 중 gap 학점만큼만 고른다. 캡스톤디자인이 없으면 gap 을 다 채웠어도 하나는 꼭 고른다. gap 이 null 이면 확인된 기준이 없는 것이라 전부.
      * 순서: 캡스톤디자인 하나 → 열리는 과목 → 권장 학기가 안 지난 과목 → 이른 학기.
-     * 캡스톤디자인은 두 트랙 중 한 곳에서 하나만 들으면 되고 17학번부터 필수라서 (컴퓨터공학부 공지) 빠지지 않게 먼저 고른다.
      */
     public static List<CurriculumCourse> pickRequired(TrackCurriculum track, List<TrackCurriculum> all,
-                                                      Set<String> have, Double gap, int firstSlot,
-                                                      Predicate<String> notOffered) {
+                                                      Set<String> have, Double gap, GraduationRuleSet rules,
+                                                      int firstSlot, Predicate<String> notOffered) {
         List<CurriculumCourse> options = new ArrayList<>(track.byCode().values().stream()
                 .filter(cc -> "전필".equals(cc.getCompletionCategory()) && !have.contains(cc.getCourseCode())).toList());
         if (gap == null) {
@@ -249,15 +249,12 @@ public final class InitialRoadmapPlanner {
         options.sort(Comparator.comparingInt((CurriculumCourse cc) -> notOffered.test(cc.getCourseCode()) ? 1 : 0)
                 .thenComparingInt(cc -> recommendedSlot(cc) < firstSlot ? 1 : 0)
                 .thenComparingInt(InitialRoadmapPlanner::recommendedSlot));
-        boolean hasCapstone = all.stream().flatMap(t -> t.byCode().values().stream())
-                .anyMatch(cc -> isCapstone(cc) && have.contains(cc.getCourseCode()));
-        if (!hasCapstone) {
-            options.stream().filter(InitialRoadmapPlanner::isCapstone).findFirst().ifPresent(cc -> {
-                options.remove(cc);
-                options.add(0, cc);
-            });
-        }
         List<CurriculumCourse> picked = new ArrayList<>();
+        if (!Capstone.missing(all, have, rules).isEmpty()) {
+            options.stream().filter(Capstone::isCapstone).findFirst().ifPresent(picked::add);
+            options.removeAll(picked);
+            gap -= picked.stream().mapToDouble(cc -> cc.getCredits().doubleValue()).sum();
+        }
         for (CurriculumCourse cc : options) {
             if (gap <= 0) {
                 break;
@@ -266,10 +263,6 @@ public final class InitialRoadmapPlanner {
             gap -= cc.getCredits().doubleValue();
         }
         return picked;
-    }
-
-    private static boolean isCapstone(CurriculumCourse cc) {
-        return cc.getReportedCourseName().contains("캡스톤");
     }
 
     /** 전선 학점을 채울 수 있는 과목: 전선, 그리고 초과분을 인정하면 남은 전필도 */

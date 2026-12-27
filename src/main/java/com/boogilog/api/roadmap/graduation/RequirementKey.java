@@ -25,6 +25,9 @@ public final class RequirementKey {
      */
     public static final String CORE_EXCESS_AS_ELECTIVE = "CORE_EXCESS_AS_ELECTIVE";
 
+    /** 캡스톤디자인이 졸업 필수면 1. 시드에 없으면 입학연도로 정한다 (Capstone) */
+    public static final String CAPSTONE_REQUIRED = "CAPSTONE_REQUIRED";
+
     /** 융합전공Ⅰ = 1·2트랙 각각 39학점 */
     public static final String DOUBLE_TRACK = "융합전공Ⅰ";
 

@@ -63,7 +63,7 @@ public final class CreditAnalyzer {
 
     public record Result(double earnedCredits, double inProgressCredits, double generalCredits,
                          double majorCredits, double unassignedCredits, List<TrackProgress> tracks,
-                         List<MissingCourse> missingRequiredCourses, Double gpa, Double majorGpa) {
+                         List<MissingCourse> missingRequiredCourses, List<String> missingCapstones, Double gpa, Double majorGpa) {
     }
 
     public static Result analyze(List<CourseCompletion> completions, List<TrackCurriculum> tracks,
@@ -85,6 +85,7 @@ public final class CreditAnalyzer {
 
         return new Result(round(earned), round(inProgress), round(general), round(split.major()),
                 round(split.unassigned()), split.tracks(), missingRequired(completions, tracks, afterThisTerm),
+                Capstone.missing(tracks, takenCodes(completions), rules),
                 gpa(latest), gpa(latest.stream().filter(c -> !c.isGeneral()).toList()));
     }
 
@@ -260,6 +261,16 @@ public final class CreditAnalyzer {
         };
     }
 
+    /** 들었거나 듣는 중인 과목 */
+    private static Set<String> takenCodes(List<CourseCompletion> completions) {
+        Set<String> taken = new HashSet<>();
+        completions.stream()
+                .filter(c -> c.getCompletionStatus() == CompletionStatus.IN_PROGRESS
+                        || (c.getCompletionStatus() == CompletionStatus.COMPLETED && !isFail(c)))
+                .forEach(c -> taken.add(c.getMatchCode()));
+        return taken;
+    }
+
     /**
      * 전필 학점이 모자란 트랙에서 고를 수 있는, 아직 안 들은 전필 (수강 중인 과목은 빼고).
      * 전필은 전부가 아니라 기준 학점(15)만 채우면 되므로, 다 채운 트랙은 안 들은 전필이 있어도 비어 있다.
@@ -267,11 +278,7 @@ public final class CreditAnalyzer {
     private static List<MissingCourse> missingRequired(List<CourseCompletion> completions,
                                                        List<TrackCurriculum> tracks,
                                                        List<TrackProgress> progress) {
-        Set<String> taken = new HashSet<>();
-        completions.stream()
-                .filter(c -> c.getCompletionStatus() == CompletionStatus.IN_PROGRESS
-                        || (c.getCompletionStatus() == CompletionStatus.COMPLETED && !isFail(c)))
-                .forEach(c -> taken.add(c.getMatchCode()));
+        Set<String> taken = takenCodes(completions);
         List<MissingCourse> missing = new ArrayList<>();
         for (int i = 0; i < tracks.size(); i++) {
             TrackCurriculum t = tracks.get(i);

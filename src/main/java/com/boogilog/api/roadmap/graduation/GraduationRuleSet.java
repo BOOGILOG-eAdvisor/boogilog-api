@@ -32,6 +32,8 @@ public final class GraduationRuleSet {
                 // 학과 전용 규칙 > 공통 규칙, 이수유형 지정 규칙 > 공통 규칙 순으로 덮어쓴다
                 .sorted(Comparator.comparingInt(GraduationRuleSet::specificity))
                 .forEach(r -> values.put(r.getRequirementKey(), r.getRequirementValue().doubleValue()));
+        values.putIfAbsent(RequirementKey.CAPSTONE_REQUIRED,
+                admissionYear >= Capstone.FROM_ADMISSION_YEAR ? 1.0 : 0.0);
         return new GraduationRuleSet(values);
     }
 
@@ -42,6 +44,10 @@ public final class GraduationRuleSet {
     /** 없으면 null */
     public Double get(String key) {
         return values.get(key);
+    }
+
+    public boolean capstoneRequired() {
+        return values.getOrDefault(RequirementKey.CAPSTONE_REQUIRED, 0.0) != 0;
     }
 
     /** 전기·전필 초과분을 전선으로 인정하는지 (0 이라고 적혀 있을 때만 인정하지 않음) */

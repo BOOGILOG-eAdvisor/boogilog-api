@@ -117,6 +117,23 @@ class ForkPlannerTest {
     }
 
     @Test
+    @DisplayName("캡스톤디자인은 선배 로드맵에 없거나 개설 기록이 없어도 꼭 넣는다")
+    void capstoneIsAlwaysIncluded() {
+        TrackCurriculum t = TrackCurriculum.of("A", "A트랙", List.of(
+                curriculum("A", "R1", "필수1", "전필", 2, 1), curriculum("A", "R2", "필수2", "전필", 3, 1),
+                curriculum("A", "CAP", "캡스톤디자인", "전필", 4, 1)));
+        rules.put(CAPSTONE_REQUIRED, 1.0);
+        rules.put(TRACK_REQUIRED_CREDITS, 3.0); // R1 로 이미 채움
+        Result added = fork(List.of(t), HISTORY, null, sem(3, 1, course("G1", "교양과목", null)));
+        assertThat(at(added, "CAP")).isEqualTo("4-1");
+        assertThat(added.blocks()).noneMatch(b -> "R2".equals(b.courseCode()));
+
+        names.put("CAP", "캡스톤디자인"); // 과목 마스터에는 있는데 개설 기록 없음
+        Result kept = fork(List.of(t), HISTORY, null, sem(4, 2, course("CAP", "캡스톤디자인", "전필")));
+        assertThat(at(kept, "CAP")).isEqualTo("4-2");
+    }
+
+    @Test
     @DisplayName("선수과목은 앞 학기에 먼저 넣고, 원본에 없으면 더한다. 서로 물려 있어도 멈춘다")
     void prerequisites() {
         offered.putAll(Map.of("E3", Set.of(1), "R3", Set.of(2), "R2", Set.of(1)));

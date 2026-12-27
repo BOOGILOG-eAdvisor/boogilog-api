@@ -8,6 +8,7 @@ import static com.boogilog.api.roadmap.plan.InitialRoadmapPlanner.year;
 
 import com.boogilog.api.roadmap.completion.CompletionStatus;
 import com.boogilog.api.roadmap.completion.CourseCompletion;
+import com.boogilog.api.roadmap.graduation.Capstone;
 import com.boogilog.api.roadmap.graduation.CreditAnalyzer;
 import com.boogilog.api.roadmap.graduation.GraduationGapChecker;
 import com.boogilog.api.roadmap.graduation.GraduationGapChecker.PlannedCourse;
@@ -232,7 +233,7 @@ public final class ForkPlanner {
                                         : in.creditLookup().getOrDefault(code, InitialRoadmapPlanner.EMPTY_BLOCK_CREDITS);
                                 Item item = new Item(code, b.title(), credits, general, isRequired(code), at, at,
                                         in.sourceName() + " 로드맵");
-                                if (in.courses().notOffered(code)) {
+                                if (in.courses().notOffered(code) && !neededCapstone(code)) {
                                     dropped.add(key);
                                     closed.add(item);
                                 } else {
@@ -247,6 +248,12 @@ public final class ForkPlanner {
             if (unknown > 0) {
                 warnings.add("교양 등 " + unknown + "과목은 개설 자료가 없어서 지금 열리는지 확인하지 못했어요");
             }
+        }
+
+        /** 캡스톤디자인은 졸업 필수라 개설 기록이 없어도 빈칸으로 바꾸지 않는다 */
+        private boolean neededCapstone(String code) {
+            return in.rules().capstoneRequired() && in.tracks().stream()
+                    .anyMatch(t -> t.contains(code) && Capstone.isCapstone(t.byCode().get(code)));
         }
 
         private boolean isRequired(String code) {
@@ -299,7 +306,7 @@ public final class ForkPlanner {
             for (int i = 0; i < in.tracks().size(); i++) {
                 TrackCurriculum t = in.tracks().get(i);
                 for (CurriculumCourse cc : InitialRoadmapPlanner.pickRequired(t, in.tracks(), have,
-                        before.tracks().get(i).remainingOf("전필"), firstSlot, in.courses()::notOffered)) {
+                        before.tracks().get(i).remainingOf("전필"), in.rules(), firstSlot, in.courses()::notOffered)) {
                     have.add(cc.getCourseCode());
                     result.add(added(cc, true, t.name() + (earlierInSource.contains(cc.getCourseCode())
                             ? " 전필인데 선배는 더 일찍 들었고 나는 아직 안 들음" : " 전필인데 원본에 없음")));

@@ -117,6 +117,26 @@ class RoadmapApiTest {
     }
 
     @Test
+    @DisplayName("캡스톤디자인을 빼면 졸업 필수라고 경고하고, 두 트랙 중 하나라도 있으면 조용하다")
+    void capstoneIsRequired() throws Exception {
+        String created = create(1, "{\"title\": \"캡스톤\"}").andReturn().getResponse()
+                .getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        long roadmap = ((Number) JsonPath.read(created, "$.id")).longValue();
+        // 자동 배치에는 두 트랙 캡스톤이 다 들어 있다 → 하나만 빼면 CAPSTONE 경고 없음
+        List<Integer> web = JsonPath.read(created, "$.semesters[*].blocks[?(@.courseCode=='V024008')].id");
+        List<Integer> data = JsonPath.read(created, "$.semesters[*].blocks[?(@.courseCode=='V022008')].id");
+        mvc.perform(delete("/roadmap-blocks/" + web.get(0)).header("X-User-Id", 1)).andExpect(status().isNoContent());
+        mvc.perform(get("/roadmaps/" + roadmap).header("X-User-Id", 1))
+                .andExpect(jsonPath("$.shortfalls[*].area", not(hasItem("CAPSTONE"))));
+        mvc.perform(delete("/roadmap-blocks/" + data.get(0)).header("X-User-Id", 1)).andExpect(status().isNoContent());
+        String message = "캡스톤디자인은 졸업 필수예요. '웹공학 캡스톤디자인', '빅데이터 캡스톤디자인' 중 하나를 넣어 주세요";
+        mvc.perform(get("/roadmaps/" + roadmap).header("X-User-Id", 1))
+                .andExpect(jsonPath("$.shortfalls[?(@.area=='CAPSTONE')].message").value(message));
+        mvc.perform(get("/roadmaps/" + roadmap + "/check").header("X-User-Id", 1))
+                .andExpect(jsonPath("$.items[?(@.message==\"" + message + "\")].severity").value("WARNING"));
+    }
+
+    @Test
     @DisplayName("빈 로드맵, 대표 바꾸기, 목록, 삭제")
     void emptyPrimaryListDelete() throws Exception {
         long first = id(create(1, "{\"title\": \"첫 로드맵\"}"), "$.id");

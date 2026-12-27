@@ -79,6 +79,10 @@ public class AcademicSummaryService {
                     .forEach(b -> notes.add(t.name() + " 전필 " + b.required().intValue() + "학점을 다 채웠어요"));
         }
 
+        if (!r.missingCapstones().isEmpty()) {
+            notes.add("캡스톤디자인은 졸업 필수라 두 트랙 중 한 곳에서 꼭 하나 들어야 해요");
+        }
+
         Term current = Term.of(LocalDate.now(clock));
         ExtracurricularCalculator.Result points = ExtracurricularCalculator.calculate(
                 programRepository.findByUserId(userId), current, rules.get(EXTRA_POINTS_PER_SEMESTER));

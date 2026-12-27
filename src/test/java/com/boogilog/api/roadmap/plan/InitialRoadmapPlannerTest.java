@@ -148,9 +148,14 @@ class InitialRoadmapPlannerTest {
                 curriculum("T", "R3", "필수3", "전필", 3, 1), curriculum("T", "CAP", "캡스톤디자인", "전필", 4, 1),
                 curriculum("T", "E1", "선택1", "전선", 3, 1)));
         Map<String, Double> values = Map.of(TRACK_CREDITS, 9.0, TRACK_REQUIRED_CREDITS, 6.0,
-                TRACK_ELECTIVE_CREDITS, 3.0);
+                TRACK_ELECTIVE_CREDITS, 3.0, CAPSTONE_REQUIRED, 1.0);
         assertThat(codes(courses, values)).containsExactlyInAnyOrder("CAP", "R1", "E1");
         assertThat(codes(courses.subList(0, 4), values)).containsExactlyInAnyOrder("CAP", "R1", "R2");
+        // 전필 6학점을 이미 채웠어도 캡스톤디자인은 꼭 넣는다
+        assertThat(InitialRoadmapPlanner.plan(2025, new Term(2026, 1), List.of(TrackCurriculum.of("T", "T트랙", courses)),
+                List.of(completed("R1", "전필", "A0", 2025, 1, 1), completed("R2", "전필", "A0", 2025, 2, 1)),
+                GraduationRuleSet.of(values), Map.of(), true).blocks()).extracting(PlannedBlock::courseCode)
+                .contains("CAP").doesNotContain("R3");
     }
 
     private static List<String> codes(List<com.boogilog.api.roadmap.school.CurriculumCourse> courses,
