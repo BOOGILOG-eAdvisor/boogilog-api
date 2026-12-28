@@ -77,7 +77,7 @@ public class CourseSuggestionService {
 
         CourseSuggester.Result found = CourseSuggester.suggest(new CourseSuggester.Input(trackLoader.load(myIds),
                 others, have, shortCore, !result.missingCapstones().isEmpty(), courseRules.load(), keyword, profile.getDesiredCareer(),
-                profile.getInterests()), Math.clamp(limit, 1, MAX_LIMIT));
+                profile.getInterests()), Math.max(1, Math.min(limit, MAX_LIMIT)));
 
         Double total = progress.rules().get(TOTAL_CREDITS);
         Double remaining = total == null ? null : Math.max(0, total - result.earnedCredits() - progress.noCode());
