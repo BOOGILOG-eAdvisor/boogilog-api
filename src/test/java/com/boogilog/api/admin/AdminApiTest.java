@@ -97,7 +97,7 @@ class AdminApiTest {
                         .content("{\"eventType\":\"TRACK_COMBO_VIEW\",\"entityType\":\"combo\",\"entityId\":\"T036+T038\"}"))
                 .andExpect(status().isNoContent());
         mvc.perform(post("/me/activity").header("X-User-Id", 7).contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"eventType\":\"TRACK_COMBO_VIEW\",\"entityId\":\"T038+T036\"}"))
+                        .content("{\"eventType\":\"TRACK_COMBO_VIEW\",\"entityId\":\"웹공학+빅데이터\"}"))
                 .andExpect(status().isNoContent());
         mvc.perform(get("/admin/stats").param("range", "ALL").header("X-User-Id", ADMIN))
                 .andExpect(jsonPath("$.combos[0].track1Id").value("T038"))

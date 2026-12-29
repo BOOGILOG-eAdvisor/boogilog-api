@@ -89,6 +89,8 @@ public class AdminService {
     /** 둘러본 조합(활동 기록)과 실제 선택(student_tracks)을 같은 조합끼리 합친다. 순서가 바뀐 조합(A×B, B×A)은 같은 것으로 본다 */
     private List<Combo> combos(LocalDate since) {
         Map<String, String> names = unitNames();
+        Map<String, String> idsByName = new HashMap<>();  // 화면이 트랙 이름으로 보낸 기록도 받는다 (예: 웹공학+빅데이터)
+        names.forEach((id, name) -> idsByName.putIfAbsent(name, id));
         Map<String, long[]> counts = new HashMap<>();   // key → [viewed, chosen]
         Map<String, String[]> order = new HashMap<>();  // key → 화면에 보여 줄 순서 [1트랙, 2트랙]
 
@@ -114,7 +116,13 @@ public class AdminService {
         sql += " GROUP BY entity_id";
         for (Map<String, Object> r : jdbc.queryForList(sql, args.toArray())) {
             String[] ab = str(r, "e").split("\\+");
-            if (ab.length != 2 || !names.containsKey(ab[0]) || !names.containsKey(ab[1])) {
+            if (ab.length != 2) {
+                continue;
+            }
+            for (int i = 0; i < 2; i++) {
+                ab[i] = names.containsKey(ab[i]) ? ab[i] : idsByName.get(ab[i].trim());
+            }
+            if (ab[0] == null || ab[1] == null) {
                 continue;
             }
             String key = key(ab[0], ab[1]);
