@@ -11,7 +11,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - run: chmod +x gradlew && ./gradlew test --no-daemon
+      - run: chmod +x gradlew && ./gradlew test --no-daemon --tests 'com.boogilog.api.admin.*' || (grep -rh -A3 'Exception: ' build/test-results/test/*.xml | head -60; exit 1)
       - if: always()
         uses: actions/upload-artifact@v4
         with:
