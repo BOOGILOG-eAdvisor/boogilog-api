@@ -49,8 +49,8 @@ class AdminApiTest {
 
     @BeforeEach
     void admin() {
-        jdbc.update("INSERT INTO users (id, email, password_hash, display_name, role, synthetic, created_at) "
-                + "VALUES (900, 'admin-test@example.com', 'x', '관리자', 'ADMIN', TRUE, CURRENT_TIMESTAMP)");
+        jdbc.update("INSERT INTO users (id, email, password_hash, display_name, role, synthetic, created_at, updated_at) "
+                + "VALUES (900, 'admin-test@example.com', 'x', '관리자', 'ADMIN', TRUE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)");
     }
 
     @Test
