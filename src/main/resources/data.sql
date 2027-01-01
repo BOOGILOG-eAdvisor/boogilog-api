@@ -3655,6 +3655,11 @@ INSERT INTO extracurricular_programs (program_id, program_name, support_area, ac
   ('EX0354', '2026학년도 무용전공 제49회 졸업작품발표회', '전공역량강화', '현장체험활동', '2학기', '20', NULL, '87', '미확인(2026 가이드북에 수록)'),
   ('EX0355', '회화과 아카이브 프로젝트', '전공역량강화', '현장체험활동', '2학기', '20', NULL, '87', '미확인(2026 가이드북에 수록)');
 
+-- 비교과 방식: boogilog-data demo_seed/v2/08_v2_seed.sql 과 같은 값. 이름에 '온라인'이 있으면 ONLINE, 시안에 나오는 8개는 시연용 값, 나머지는 NULL(미확인)
+UPDATE extracurricular_programs SET delivery_mode = 'ONLINE' WHERE program_name LIKE '%온라인%' OR program_id IN ('EX0050', 'EX0052', 'EX0148');
+UPDATE extracurricular_programs SET delivery_mode = 'OFFLINE' WHERE program_id IN ('EX0152', 'EX0175', 'EX0187', 'EX0188');
+UPDATE extracurricular_programs SET delivery_mode = 'MIXED' WHERE program_id = 'EX0140';
+
 INSERT INTO graduation_requirements (academic_unit_id, admission_year_from, admission_year_to, completion_type, requirement_key, comparison_operator, requirement_value, value_unit, source_sheet, source_row, verification_status, rule_note) VALUES
   (NULL, 2016, NULL, NULL, 'TOTAL_CREDITS', '>=', 130, 'CREDIT', '학사규칙10', 9, 'VERIFIED', '교과 130학점 이상 (R008)'),
   (NULL, 2016, NULL, NULL, 'GENERAL_CREDITS', '>=', 31, 'CREDIT', '학사규칙10', 9, 'VERIFIED', '교양 31학점 이상 (R008)'),

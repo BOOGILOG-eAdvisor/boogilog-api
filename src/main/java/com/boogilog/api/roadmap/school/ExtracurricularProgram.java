@@ -1,6 +1,9 @@
 package com.boogilog.api.roadmap.school;
 
+import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
@@ -33,6 +36,10 @@ public class ExtracurricularProgram {
     private String notes;
     private String pdfPage;
     private String recruitmentStatus;
+    /** 온라인·오프라인·혼합. 확인 안 됐으면 null */
+    @Enumerated(EnumType.STRING)
+    @Column(length = 10)
+    private DeliveryMode deliveryMode;
 
     public record Points(int min, int max) {
     }
