@@ -1,5 +1,6 @@
 package com.boogilog.api.member.privacy;
 
+import com.boogilog.api.common.ApiException;
 import com.boogilog.api.member.privacy.dto.PrivacyRequest;
 import com.boogilog.api.member.privacy.dto.PrivacyResponse;
 import lombok.RequiredArgsConstructor;
@@ -31,6 +32,14 @@ public class PrivacyService {
                 Boolean.TRUE.equals(req.showStudentNumber()),
                 Boolean.TRUE.equals(req.showCourseCompletions()),
                 Boolean.TRUE.equals(req.showProgramPoints()));
+        if (req.fieldVisibility() != null) {
+            for (String key : req.fieldVisibility().keySet()) {
+                if (!PrivacyFields.KEYS.contains(key)) {
+                    throw ApiException.invalid("모르는 공개 항목이에요: " + key);
+                }
+            }
+        }
+        setting.updateV2(req.displayNameMode(), req.fieldVisibility(), req.smallGroupGuard());
         return PrivacyResponse.from(setting);
     }
 }

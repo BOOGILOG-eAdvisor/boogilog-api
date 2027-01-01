@@ -1,7 +1,14 @@
 package com.boogilog.api.hompy.minihome;
 
 import com.boogilog.api.common.ApiException;
+import com.boogilog.api.hompy.goal.GoalService;
+import com.boogilog.api.hompy.home.HomeAccess;
+import com.boogilog.api.hompy.home.HomeIntro;
+import com.boogilog.api.hompy.home.HomeIntroRepository;
 import com.boogilog.api.hompy.minihome.dto.LikeResponse;
+import com.boogilog.api.member.notification.NotificationKind;
+import com.boogilog.api.member.notification.NotificationService;
+import com.boogilog.api.member.privacy.PrivacyFields;
 import com.boogilog.api.hompy.minihome.dto.MinihomeCard;
 import com.boogilog.api.hompy.minihome.dto.MinihomeResponse;
 import com.boogilog.api.hompy.post.PostRepository;
@@ -48,6 +55,10 @@ public class MinihomeService {
     private final HomepageVisitRepository visitRepository;
     private final HomepageLikeRepository likeRepository;
     private final MinihomeLookupRepository lookupRepository;
+    private final HomeAccess homeAccess;
+    private final HomeIntroRepository introRepository;
+    private final GoalService goalService;
+    private final NotificationService notificationService;
 
     /**
      * 미니홈피 한 화면. 주인은 언제나 볼 수 있고,
@@ -59,37 +70,34 @@ public class MinihomeService {
         StudentProfile profile = profileRepository.findById(ownerId).orElse(null);
         User user = userRepository.findById(ownerId).orElse(null);
         boolean isOwner = Objects.equals(ownerId, viewerId);
-        PrivacySetting privacy = checkCanView(ownerId, viewerId);
+        PrivacySetting privacy = homeAccess.checkHome(ownerId, viewerId);
         if (!isOwner) {
             recordVisit(ownerId, viewerId);
         }
 
         TrackResponse tracks = TrackResponse.from(trackRepository.findByUserIdOrderByTrackSlotAsc(ownerId));
         ProfileResponse p = (profile == null) ? null : ProfileResponse.from(profile);
-        // 학번 전체는 주인에게만. 다른 사람에게는 학번 공개를 켰을 때만 "23학번"처럼 입학연도만
-        String classOf = (p == null || !(isOwner || privacy.isShowStudentNumber()))
-                ? null
-                : String.format("%02d학번", p.admissionYear() % 100);
+        boolean seeTrack = homeAccess.canSee(privacy, ownerId, viewerId, PrivacyFields.TRACK);
+        HomeIntro intro = introRepository.findById(ownerId).orElse(null);
 
         MinihomeResponse.Owner owner = new MinihomeResponse.Owner(
                 ownerId,
-                user == null ? null : user.getDisplayName(),
+                homeAccess.displayName(privacy, ownerId, viewerId),
                 (p == null || !isOwner) ? null : p.studentNumber(),
-                classOf,
+                homeAccess.classOf(privacy, ownerId, viewerId),
                 p == null ? null : p.currentGrade(),
-                p == null ? null : p.admissionUnitId(),
-                tracks.track1(),
-                tracks.track2(),
-                p == null ? null : p.desiredCareer(),
-                p == null ? List.of() : p.interests(),
+                (p == null || !seeTrack) ? null : p.admissionUnitId(),
+                seeTrack ? tracks.track1() : null,
+                seeTrack ? tracks.track2() : null,
+                (p == null || !seeTrack) ? null : p.desiredCareer(),
+                (p == null || !seeTrack) ? List.of() : p.interests(),
                 p == null ? null : p.bio(),
-                p == null ? null : p.avatarKey());
+                p == null ? null : p.avatarKey(),
+                intro == null ? null : intro.getIntro(),
+                intro == null ? null : intro.getBgmTitle(),
+                intro == null ? null : intro.getBgmUrl());
 
-        List<PostResponse> recent = postRepository.findByUserIdOrderByCreatedAtDesc(ownerId).stream()
-                .filter(post -> post.isVisibleTo(viewerId))
-                .limit(RECENT_POSTS)
-                .map(PostResponse::from)
-                .toList();
+        List<PostResponse> recent = postService.recent(ownerId, viewerId, RECENT_POSTS);
         List<RoomObjectResponse> objects = roomObjectRepository.findByUserIdOrderByAcquiredAtAsc(ownerId).stream()
                 .map(object -> RoomObjectResponse.from(object, viewerId))
                 .toList();
@@ -98,12 +106,14 @@ public class MinihomeService {
                 owner,
                 privacy.getVisibility().name(),
                 isOwner,
-                privacy.getVisibility() == Visibility.FORK,
+                privacy.getVisibility() == Visibility.FORK
+                        && homeAccess.canSee(privacy, ownerId, viewerId, PrivacyFields.ROADMAP),
                 visits(ownerId),
                 likes(ownerId, viewerId),
                 postService.pinned(ownerId, viewerId),
                 recent,
                 objects,
+                goalService.list(ownerId, viewerId),
                 List.of() // TODO 대표 배지 (user_badges.representative_slot) — 배지 기능 붙으면 채우기
         );
     }
@@ -114,9 +124,11 @@ public class MinihomeService {
         if (Objects.equals(ownerId, likerId)) {
             throw ApiException.invalid("내 미니홈피에는 좋아요를 누를 수 없어요");
         }
-        checkCanView(ownerId, likerId);
+        homeAccess.checkHome(ownerId, likerId);
         if (!likeRepository.existsById(new HomepageLike.Key(likerId, ownerId))) {
             likeRepository.save(new HomepageLike(likerId, ownerId));
+            notificationService.notify(ownerId, likerId, NotificationKind.LIKE,
+                    "내 부기홈 ♥ " + likeRepository.countByOwnerUserId(ownerId), "/v2/home");
         }
         return likes(ownerId, likerId);
     }
@@ -132,7 +144,7 @@ public class MinihomeService {
      * unitId를 주면 그 트랙을 고른 사람만.
      * sort=likes(기본, 인기순)면 좋아요 많은 순(같으면 방문자 많은 순), recent면 최근에 글 쓴 순.
      */
-    public List<MinihomeCard> explore(String unitId, String sort) {
+    public List<MinihomeCard> explore(String unitId, String sort, Long viewerId) {
         Set<Long> candidates = new HashSet<>();
         lookupRepository.findByVisibilityIn(List.of(Visibility.HOMEPAGE, Visibility.FORK))
                 .forEach(s -> candidates.add(s.getUserId()));
@@ -146,42 +158,32 @@ public class MinihomeService {
                         .thenComparing(Comparator.comparingLong(MinihomeCard::totalVisits).reversed());
 
         return candidates.stream()
-                .map(this::card)
+                .filter(id -> homeAccess.canViewHome(id, viewerId))
+                .map(id -> card(id, viewerId))
                 .sorted(order.thenComparing(MinihomeCard::userId))
                 .toList();
     }
 
-    private MinihomeCard card(Long userId) {
+    private MinihomeCard card(Long userId, Long viewerId) {
         StudentProfile profile = profileRepository.findById(userId).orElse(null);
-        User user = userRepository.findById(userId).orElse(null);
+        PrivacySetting privacy = privacyService.find(userId);
+        boolean seeTrack = homeAccess.canSee(privacy, userId, viewerId, PrivacyFields.TRACK);
         TrackResponse tracks = TrackResponse.from(trackRepository.findByUserIdOrderByTrackSlotAsc(userId));
         return new MinihomeCard(
                 userId,
-                user == null ? null : user.getDisplayName(),
+                homeAccess.displayName(privacy, userId, viewerId),
                 profile == null ? null : profile.getCurrentGrade(),
-                tracks.track1(),
-                tracks.track2(),
+                seeTrack ? tracks.track1() : null,
+                seeTrack ? tracks.track2() : null,
                 profile == null ? null : profile.getBio(),
                 profile == null ? null : profile.getAvatarKey(),
-                privacyService.find(userId).getVisibility() == Visibility.FORK,
+                privacy.getVisibility() == Visibility.FORK,
                 likeRepository.countByOwnerUserId(userId),
                 visitRepository.countByOwnerUserId(userId),
                 postRepository.countByUserId(userId),
                 postRepository.findByUserIdOrderByCreatedAtDesc(userId).stream()
                         .filter(post -> post.isVisibleTo(null))
                         .findFirst().map(post -> post.getCreatedAt()).orElse(null));
-    }
-
-    /** 미니홈피가 있는지, 보는 사람이 볼 수 있는지 확인 (없으면 404, 비공개면 403) */
-    private PrivacySetting checkCanView(Long ownerId, Long viewerId) {
-        if (!profileRepository.existsById(ownerId) && !userRepository.existsById(ownerId)) {
-            throw new ApiException(HttpStatus.NOT_FOUND, "MINIHOME_NOT_FOUND", "미니홈피를 찾을 수 없어요");
-        }
-        PrivacySetting privacy = privacyService.find(ownerId);
-        if (!Objects.equals(ownerId, viewerId) && privacy.getVisibility() == Visibility.PRIVATE) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "PRIVATE_MINIHOME", "비공개 미니홈피예요");
-        }
-        return privacy;
     }
 
     private LikeResponse likes(Long ownerId, Long viewerId) {

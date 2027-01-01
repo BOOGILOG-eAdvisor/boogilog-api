@@ -16,9 +16,17 @@ public record PostResponse(
         String resultUrl,
         String learned,
         String aiSummary,
+        long likeCount,
+        boolean likedByMe,
+        Integer displayOrder,
         LocalDateTime createdAt
 ) {
+    /** 방금 만든 글 (좋아요 0) */
     public static PostResponse from(Post post) {
+        return of(post, 0, false);
+    }
+
+    public static PostResponse of(Post post, long likeCount, boolean likedByMe) {
         return new PostResponse(
                 post.getId(),
                 post.getUserId(),
@@ -32,6 +40,9 @@ public record PostResponse(
                 post.getResultUrl(),
                 post.getLearned(),
                 post.getAiSummary(),
+                likeCount,
+                likedByMe,
+                post.getDisplayOrder(),
                 post.getCreatedAt()
         );
     }

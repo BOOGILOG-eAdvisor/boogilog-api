@@ -46,10 +46,11 @@ public class MinihomeController {
         minihomeService.unlike(userId, likerId);
     }
 
-    @Operation(summary = "미니홈피 탐색", description = "공개한 미니홈피만. unitId(트랙)로 거르기, sort=likes(인기순 = 좋아요 순, 기본) 또는 recent(최근 글 쓴 순)")
+    @Operation(summary = "미니홈피 탐색", description = "볼 수 있는 미니홈피만 (같은 트랙만 공개한 곳은 같은 트랙 학생에게만). 이름은 공개 설정대로. unitId(트랙)로 거르기, sort=likes(인기순 = 좋아요 순, 기본) 또는 recent(최근 글 쓴 순)")
     @GetMapping("/minihomes")
     public List<MinihomeCard> explore(@RequestParam(required = false) String unitId,
-                                      @RequestParam(defaultValue = "likes") String sort) {
-        return minihomeService.explore(unitId, sort);
+                                      @RequestParam(defaultValue = "likes") String sort,
+                                      @RequestHeader(value = "X-User-Id", required = false) Long viewerId) {
+        return minihomeService.explore(unitId, sort, viewerId);
     }
 }
