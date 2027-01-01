@@ -94,7 +94,9 @@ class SearchAndProgramApiTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"/courses?semester=2026", "/courses?semester=2026-3", "/courses?page=-1",
-            "/courses?size=0", "/programs?size=101", "/programs?page=abc"})
+            "/courses?size=0", "/programs?size=101", "/programs?page=abc", "/programs?mode=ZOOM",
+            "/programs?minPoints=-1", "/programs?maxPoints=-1", "/programs?minPoints=30&maxPoints=10",
+            "/programs?minPoints=abc"})
     @DisplayName("잘못된 검색 조건은 400")
     void invalidSearch(String url) throws Exception {
         mvc.perform(get(url)).andExpect(status().isBadRequest())
@@ -116,6 +118,35 @@ class SearchAndProgramApiTest {
                 .andExpect(jsonPath("$", hasSize(38)));
         mvc.perform(get("/programs").param("keyword", "EX없음")).andExpect(jsonPath("$", hasSize(0)));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM extracurricular_programs", Integer.class)).isEqualTo(355);
+    }
+
+    @Test
+    @DisplayName("비교과 거르기: 포인트는 시안 버튼(5P, 10~30P, 40P 이상)대로, 범위는 가장 적은 포인트로 본다")
+    void filterProgramsByPoints() throws Exception {
+        assertThat(programIds("minPoints=5&maxPoints=5")).hasSize(51).contains("EX0001");  // 5~40
+        assertThat(programIds("minPoints=10&maxPoints=30")).hasSize(100).contains("EX0011").doesNotContain("EX0001");
+        assertThat(programIds("minPoints=10&maxPoints=30&page=2")).hasSize(36);
+        assertThat(programIds("minPoints=40")).hasSize(65).contains("EX0005").doesNotContain("EX0001", "EX0011");
+        assertThat(programIds("maxPoints=4")).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("비교과 거르기: 방식. 확인 안 된 비교과는 null 이고 방식으로 거르면 빠진다")
+    void filterProgramsByMode() throws Exception {
+        assertThat(programIds("mode=ONLINE")).hasSize(10).contains("EX0017", "EX0050");
+        assertThat(programIds("mode=OFFLINE")).containsExactly("EX0152", "EX0175", "EX0187", "EX0188");
+        assertThat(programIds("mode=MIXED")).containsExactly("EX0140");
+        mvc.perform(get("/programs?mode=MIXED")).andExpect(jsonPath("$[0].deliveryMode").value("MIXED"));
+        mvc.perform(get("/programs?keyword=한성튜터링")).andExpect(jsonPath("$[0].deliveryMode").value(nullValue()));
+    }
+
+    @Test
+    @DisplayName("비교과 거르기: 조건을 같이 쓰면 모두 맞는 것만, 거른 뒤에 페이지를 나눈다")
+    void filterProgramsTogether() throws Exception {
+        assertThat(programIds("mode=OFFLINE&minPoints=40")).containsExactly("EX0187", "EX0188");
+        assertThat(programIds("mode=OFFLINE&minPoints=40&keyword=코딩")).containsExactly("EX0188");
+        assertThat(programIds("mode=OFFLINE&size=3&page=1")).containsExactly("EX0188");
+        assertThat(programIds("mode=OFFLINE&size=3&page=2")).isEmpty();
     }
 
     @Test
@@ -200,6 +231,12 @@ class SearchAndProgramApiTest {
         assertThat(jdbc.queryForObject(count + " WHERE program_completion_id = " + completionId, Integer.class)).isZero();
         mvc.perform(get("/me/program-completions").header("X-User-Id", 2))
                 .andExpect(jsonPath("$[*].id", not(hasItem(completionId))));
+    }
+
+    private java.util.List<String> programIds(String query) throws Exception {
+        String url = "/programs?" + query + (query.contains("size=") ? "" : "&size=100");
+        return com.jayway.jsonpath.JsonPath.read(mvc.perform(get(url)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(), "$[*].programId");
     }
 
     private ResultActions add(long userId, String body) throws Exception {

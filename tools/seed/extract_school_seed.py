@@ -175,6 +175,12 @@ def main(data_repo):
             "notes", "pdf_page", "recruitment_status"],
            [(*r[:7], str(r[7]), r[8]) for r in list(wb["비교과355"].iter_rows(values_only=True))[1:] if r[0]])
 
+    print("""-- 비교과 방식: boogilog-data demo_seed/v2/08_v2_seed.sql 과 같은 값. 이름에 '온라인'이 있으면 ONLINE, 시안에 나오는 8개는 시연용 값, 나머지는 NULL(미확인)
+UPDATE extracurricular_programs SET delivery_mode = 'ONLINE' WHERE program_name LIKE '%온라인%' OR program_id IN ('EX0050', 'EX0052', 'EX0148');
+UPDATE extracurricular_programs SET delivery_mode = 'OFFLINE' WHERE program_id IN ('EX0152', 'EX0175', 'EX0187', 'EX0188');
+UPDATE extracurricular_programs SET delivery_mode = 'MIXED' WHERE program_id = 'EX0140';
+""")
+
     insert("graduation_requirements",
            ["academic_unit_id", "admission_year_from", "admission_year_to", "completion_type", "requirement_key",
             "comparison_operator", "requirement_value", "value_unit", "source_sheet", "source_row",

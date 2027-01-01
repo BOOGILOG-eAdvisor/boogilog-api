@@ -22,7 +22,7 @@ public class SchoolDataController {
     private final AcademicUnitRepository unitRepository;
     private final CurriculumCourseRepository curriculumRepository;
     private final CourseSearchService courseSearchService;
-    private final ExtracurricularProgramRepository programRepository;
+    private final ProgramSearchService programSearchService;
 
     /** GET /units?college=IT공과대학 */
     @GetMapping("/units")
@@ -54,13 +54,18 @@ public class SchoolDataController {
         return courseSearchService.search(keyword, semester, page, size);
     }
 
-    /** GET /programs?keyword=코딩&category=전공역량강화 : category 는 지원영역이나 활동형태(공모전·대회) */
+    /**
+     * GET /programs?keyword=코딩&category=전공역량강화&minPoints=10&maxPoints=30&mode=ONLINE
+     * category 는 지원영역이나 활동형태(공모전·대회), mode 는 ONLINE·OFFLINE·MIXED
+     */
     @GetMapping("/programs")
     public List<ProgramResponse> programs(@RequestParam(required = false) String keyword,
                                           @RequestParam(required = false) String category,
+                                          @RequestParam(required = false) Integer minPoints,
+                                          @RequestParam(required = false) Integer maxPoints,
+                                          @RequestParam(required = false) DeliveryMode mode,
                                           @RequestParam(defaultValue = "0") int page,
                                           @RequestParam(defaultValue = "20") int size) {
-        return programRepository.search(PageParams.normalize(keyword), PageParams.normalize(category),
-                PageParams.of(page, size)).stream().map(ProgramResponse::of).toList();
+        return programSearchService.search(keyword, category, minPoints, maxPoints, mode, page, size);
     }
 }

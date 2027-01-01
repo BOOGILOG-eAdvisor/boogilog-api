@@ -9,7 +9,7 @@
 | GET | /units | 학과·트랙 목록 (`?college=IT공과대학`). `hasCurriculum`=교육과정 데이터 있음 |
 | GET | /units/{unitId}/curriculum | 트랙 교육과정 (권장 학년·학기 순) |
 | GET | /courses | 과목 검색 (`?keyword=웹&semester=2026-2&page=0&size=20`): 과목명·과목코드 |
-| GET | /programs | 비교과 검색 (`?keyword=코딩&category=전공역량강화&page=0&size=20`): category는 지원영역이나 활동형태 |
+| GET | /programs | 비교과 검색 (`?keyword=코딩&category=전공역량강화&minPoints=10&maxPoints=30&mode=ONLINE&page=0&size=20`): category는 지원영역이나 활동형태 |
 | GET / POST | /me/course-completions | 내가 들은 과목 보기·추가 (코드만 넣으면 과목명·이수구분·학점 자동) |
 | DELETE | /me/course-completions/{id} | 이수 과목 삭제 (내 것만) |
 | GET / POST | /me/program-completions | 내 비교과 보기·추가 (`programId`만 넣으면 이름·포인트 자동) |
@@ -42,6 +42,8 @@
 - 교양은 과목코드 앞부분(GEN·REQ·U12)으로 알아낸다. 2026-2 수강신청책자의 교양교육과정 과목이 모두 이 셋으로 시작한다
 - `offeredSemesters`는 2026년에 실제로 열린 학기 기록이고, 앞으로도 열린다는 보장은 아니다
 - 비교과 355개는 가이드북 안내라 지금 모집 중인지는 알 수 없다 (`recruitmentStatus`)
+- 비교과 포인트 거르기: `minPoints`·`maxPoints` (둘 다 그 값을 포함, 하나만 써도 됨). "10~40"처럼 범위면 가장 적게 받는 포인트(10)로 본다. 시안 버튼은 5P = `minPoints=5&maxPoints=5`, 10~30P = `minPoints=10&maxPoints=30`, 40P 이상 = `minPoints=40`
+- 비교과 방식 거르기: `mode`는 `ONLINE`·`OFFLINE`·`MIXED`. 응답의 `deliveryMode`가 `null`이면 방식을 모르는 비교과라서 `mode`를 쓰면 빠진다. 지금 값은 이름에 '온라인'이 있는 것과 시안에 나오는 8개뿐이고, 8개의 값은 시연용이다 (boogilog-data `08_v2_seed.sql`과 같음)
 - 비교과 추가: 포인트가 "10~50"처럼 범위면 받은 포인트(`points`)를 꼭 적는다. 목록에 없는 활동은 `name`·`points`를 직접 적는다. 같은 학기에 같은 비교과는 한 번만
 - 추가한 포인트는 `/me/academic-summary`의 비교과 포인트에 바로 반영된다 (학기당 200P 인정·이월)
 
