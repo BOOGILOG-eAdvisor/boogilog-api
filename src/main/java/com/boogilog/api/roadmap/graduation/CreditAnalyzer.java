@@ -188,11 +188,25 @@ public final class CreditAnalyzer {
         Comparator<CourseCompletion> order = Comparator.comparing(CourseCompletion::getAcademicYear)
                 .thenComparing(CourseCompletion::getSemester)
                 .thenComparing(CourseCompletion::getAttemptNo);
-        return completions.stream()
+        List<CourseCompletion> completed = completions.stream()
                 .filter(c -> c.getCompletionStatus() == CompletionStatus.COMPLETED)
+                .toList();
+
+        List<CourseCompletion> latest = new ArrayList<>(completed.stream()
+                .filter(c -> hasMatchCode(c.getMatchCode()))
                 .collect(Collectors.groupingBy(CourseCompletion::getMatchCode, LinkedHashMap::new,
                         Collectors.maxBy(order)))
-                .values().stream().flatMap(Optional::stream).toList();
+                .values().stream().flatMap(Optional::stream).toList());
+
+        completed.stream()
+                .filter(c -> !hasMatchCode(c.getMatchCode()))
+                .forEach(latest::add);
+
+        return latest;
+    }
+
+    private static boolean hasMatchCode(String code) {
+        return code != null && !code.isBlank();
     }
 
     private static boolean isFail(CourseCompletion c) {
@@ -200,6 +214,9 @@ public final class CreditAnalyzer {
     }
 
     private static List<Integer> candidates(CourseCompletion c, List<TrackCurriculum> tracks) {
+        if (!hasMatchCode(c.getMatchCode())) {
+            return List.of();
+        }
         List<Integer> result = new ArrayList<>();
         for (int i = 0; i < tracks.size(); i++) {
             if (tracks.get(i).contains(c.getMatchCode())) {
@@ -275,7 +292,7 @@ public final class CreditAnalyzer {
         completions.stream()
                 .filter(c -> c.getCompletionStatus() == CompletionStatus.IN_PROGRESS
                         || (c.getCompletionStatus() == CompletionStatus.COMPLETED && !isFail(c)))
-                .forEach(c -> taken.add(c.getMatchCode()));
+                .map(CourseCompletion::getMatchCode).filter(CreditAnalyzer::hasMatchCode).forEach(taken::add);
         return taken;
     }
 
