@@ -106,7 +106,8 @@ public class CourseCompletionService {
         if (c.getEarnedCredits() != null) {
             return c.credits();
         }
-        return curriculumCredits.getOrDefault(c.getMatchCode(), DEFAULT_CREDITS);
+        String code = c.getMatchCode();
+        return code == null || code.isBlank() ? DEFAULT_CREDITS : curriculumCredits.getOrDefault(code, DEFAULT_CREDITS);
     }
 
     /** 과목코드 → 교육과정 학점 */

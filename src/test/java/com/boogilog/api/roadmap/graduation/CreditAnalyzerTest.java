@@ -105,4 +105,24 @@ class CreditAnalyzerTest {
         assertThat(r.tracks().get(0).remaining()).isNull();
         assertThat(r.tracks().get(0).earned()).isEqualTo(3.0);
     }
+
+    @Test
+    void handlesCompletionsWithoutCourseCodes() {
+        var records = List.of(
+                completed(null, "교양", "A+"),
+                completed(null, "전선", "A0"),
+                completed("A", "전기", "F", 2025, 1, 1),
+                completed("A", "전기", "B0", 2025, 2, 2),
+                inProgress(null, "전선"));
+
+        var result = CreditAnalyzer.analyze(
+                records, List.of(web), rules, Map.of());
+
+        assertThat(result.earnedCredits()).isEqualTo(9.0);
+        assertThat(result.generalCredits()).isEqualTo(3.0);
+        assertThat(result.majorCredits()).isEqualTo(3.0);
+        assertThat(result.unassignedCredits()).isEqualTo(3.0);
+        assertThat(result.inProgressCredits()).isEqualTo(3.0);
+        assertThat(result.gpa()).isEqualTo(3.83);
+    }
 }
