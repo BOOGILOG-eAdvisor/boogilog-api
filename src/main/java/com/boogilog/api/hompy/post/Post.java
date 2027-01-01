@@ -62,6 +62,9 @@ public class Post {
     @Column(columnDefinition = "TEXT")
     private String learned;
 
+    /** '직접 정렬' 순서 (1부터). 정하지 않은 글은 null → 최신순으로 뒤에 */
+    private Integer displayOrder;
+
     @Column(columnDefinition = "TEXT")
     private String aiSummary;
 
@@ -123,6 +126,10 @@ public class Post {
         if (learned != null) {
             this.learned = blankToNull(learned);
         }
+    }
+
+    public void changeDisplayOrder(Integer displayOrder) {
+        this.displayOrder = displayOrder;
     }
 
     private static String blankToNull(String value) {

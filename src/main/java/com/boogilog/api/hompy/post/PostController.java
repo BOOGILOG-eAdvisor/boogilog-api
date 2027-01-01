@@ -1,5 +1,6 @@
 package com.boogilog.api.hompy.post;
 
+import com.boogilog.api.hompy.post.dto.LikeCountResponse;
 import com.boogilog.api.hompy.post.dto.PostCreateRequest;
 import com.boogilog.api.hompy.post.dto.PostCreateResponse;
 import com.boogilog.api.hompy.post.dto.PostResponse;
@@ -46,12 +47,33 @@ public class PostController {
         return postService.get(postId, viewerId);
     }
 
-    @Operation(summary = "사용자 게시글 목록", description = "category로 거르기. 다른 사람이 보면 공개 글만 나와요")
+    @Operation(summary = "사용자 게시글 목록",
+            description = "category로 거르기. sort=new(최신순, 기본) / like(좋아요순) / manual(직접 정렬). "
+                    + "다른 사람이 보면 볼 수 있는 글만 (공개 설정 '게시글' 항목이 막혀 있으면 빈 배열)")
     @GetMapping("/users/{userId}/posts")
     public List<PostResponse> list(@PathVariable Long userId,
                                    @RequestParam(required = false) Category category,
+                                   @RequestParam(defaultValue = "new") String sort,
                                    @RequestHeader(value = "X-User-Id", required = false) Long viewerId) {
-        return postService.list(userId, category, viewerId);
+        return postService.list(userId, category, viewerId, sort);
+    }
+
+    @Operation(summary = "게시글 좋아요", description = "다시 눌러도 그대로. 내 글은 400. 글쓴이에게 알림이 가요")
+    @PostMapping("/posts/{postId}/like")
+    public LikeCountResponse like(@RequestHeader("X-User-Id") Long userId, @PathVariable Long postId) {
+        return postService.like(userId, postId);
+    }
+
+    @Operation(summary = "게시글 좋아요 취소")
+    @DeleteMapping("/posts/{postId}/like")
+    public LikeCountResponse unlike(@RequestHeader("X-User-Id") Long userId, @PathVariable Long postId) {
+        return postService.unlike(userId, postId);
+    }
+
+    @Operation(summary = "게시글 직접 정렬", description = "[postId, postId, …] 순서대로 1, 2, 3… 빠진 글은 뒤에 최신순")
+    @PutMapping("/me/post-order")
+    public List<PostResponse> setOrder(@RequestHeader("X-User-Id") Long userId, @RequestBody List<Long> postIds) {
+        return postService.setOrder(userId, postIds);
     }
 
     @Operation(summary = "게시글 수정", description = "바꿀 값만 보내요. 내 글만 고칠 수 있어요")
