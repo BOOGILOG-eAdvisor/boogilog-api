@@ -112,6 +112,47 @@ public class CourseCompletionService {
 
     /** 과목코드 → 교육과정 학점 */
     public Map<String, Double> curriculumCredits() {
+        long ttl = curriculumCacheTtlMs;
+
+        if (ttl <= 0) {
+            return loadCurriculumCredits();
+        }
+
+        CreditSnapshot snapshot = creditSnapshot;
+
+        if (!isFresh(snapshot, clock.millis(), ttl)) {
+            synchronized (this) {
+                snapshot = creditSnapshot;
+
+                if (!isFresh(snapshot, clock.millis(), ttl)) {
+                    snapshot = new CreditSnapshot(
+                            java.util.Collections.unmodifiableMap(loadCurriculumCredits()),
+                            clock.millis());
+                    creditSnapshot = snapshot;
+                }
+            }
+        }
+
+        return new HashMap<>(snapshot.credits());
+    }
+
+    @org.springframework.beans.factory.annotation.Value("${boogilog.curriculum-cache-ttl-ms:0}")
+    private long curriculumCacheTtlMs;
+
+    private volatile CreditSnapshot creditSnapshot;
+
+    private record CreditSnapshot(
+            Map<String, Double> credits,
+            long loadedAt) {
+    }
+
+    private boolean isFresh(CreditSnapshot snapshot, long now, long ttl) {
+        return snapshot != null
+                && now >= snapshot.loadedAt()
+                && now - snapshot.loadedAt() < ttl;
+    }
+
+    private Map<String, Double> loadCurriculumCredits() {
         Map<String, Double> map = new HashMap<>();
         for (CurriculumCourse c : curriculumRepository.findAll()) {
             map.putIfAbsent(c.getCourseCode(), c.getCredits().doubleValue());
