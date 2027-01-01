@@ -15,7 +15,7 @@
 | GET / POST | /me/program-completions | 내 비교과 보기·추가 (`programId`만 넣으면 이름·포인트 자동) |
 | DELETE | /me/program-completions/{id} | 비교과 기록 삭제 (내 것만). 명세 v0.2에는 없고, 잘못 넣은 기록을 지우려고 더함 |
 | GET | /me/academic-summary | 학업 현황: 취득·남은 학점, 트랙별 전기·전필·전선, 전필 미이수, 비교과 포인트 |
-| POST | /recommendations/tracks | 트랙 추천: 성적 기반 + 진로 기반 + 1·2트랙 조합 |
+| POST | /recommendations/tracks | 트랙 추천: 1·2트랙 조합 최대 3개(`combos`) + 성적 기반 + 진로 기반. `scope`: DEPARTMENT 우리 학부 · SCHOOL 학교 전체(기본) |
 | GET | /careers | 트랙별 진로 목록 (`?unitId=T038`): 목표양성인력(`priority` 1) 먼저, 진출 분야(2) 다음 |
 | GET | /careers/popular | 선배들이 많이 고른 진로 5개 (`?unitId=T038&scope=TRACK` 또는 `DEPARTMENT`=같은 학부) |
 | POST | /careers/suggestions | 관심 키워드로 진로 자동 추천 최대 10개 + 인기 진로 |
@@ -90,6 +90,25 @@
 - 희망 진로 40 : 검사 직업 30 : 관심사 30 — 학생이 직접 고른 진로를 가장 크게, 검사와 관심사는 같은 크기로 보조한다. 안 넣은 항목은 빼고 계산해서 검사를 안 해도 불리하지 않다
 
 **자료가 없는 트랙**: 희망 진로와 맞지만 교육과정 자료가 없는 트랙은 `preparing`에 `dataStatus: UNSUPPORTED`로 최대 3개 따로 준다. 로드맵을 만들 수 없어서 조합에는 넣지 않는다. 로드맵 응답에도 `dataStatus`와 트랙별 `tracks[].dataStatus`가 있고, `/units`에도 있다
+
+## 조합 추천 점수 (`ComboScorer`, 응답의 `combos`, 이슈 #35)
+
+v2 트랙 추천 화면용. 조합 점수 = 두 트랙 점수의 평균이고 최대 3개를 준다. 위의 `byGrades`·`byCareer`·`combination`은 기존 화면용으로 그대로 둔다.
+
+| 항목 | 배점 | 계산 |
+| --- | --- | --- |
+| 관심 분야 | 30 | 고른 관심 분야(`interests`) 중 트랙과 맞는 비율 |
+| 흥미유형 | 20 | 고용24 흥미유형(`assessment.hollandCode`, 예: `"IR"`) 중 트랙 유형과 같은 비율 |
+| 같은 진로 선배 | 30 | 희망 진로(`careerCategory`)가 같은 선배 중 그 트랙을 고른 비율. 똑같은 진로가 없으면 비슷한 진로 선배로 센다 |
+| 들은 과목 | 20 | 그 트랙 과목을 하나라도 통과했으면 만점 (`grades`에 성적 없이 과목코드만 넣어도 됨, F·NP 제외) |
+
+- 입력하지 않은 항목은 모든 트랙이 0점이라 순위는 안 바뀐다
+- 동점: 들은 과목 많은 순 → 두 트랙이 같은 학부인 순 → 희망 진로 낱말이 트랙과 맞는 순
+- **1트랙은 입학 학과 우선**(이슈 #2): 입학 학과(같은 학부) 트랙이 후보에 있으면 1트랙은 꼭 그중에서 고르고, 다른 학부 트랙은 2트랙으로만 나온다. `combination`에도 똑같이 적용한다. 입학 학과는 `admissionUnitId`, 비우면 내 프로필
+- 0점 트랙은 2트랙으로 추천하지 않는다. 맞는 트랙이 하나뿐이면 `track2`는 `null`
+- `scope=DEPARTMENT`인데 학부를 안 정한 소속(상상력인재학부)이면 학교 전체로 추천한다. 응답의 `scope`가 실제로 쓴 범위이고 `notice`가 화면에 띄울 안내
+- 선배는 미니홈피가 비공개가 아니고 나보다 먼저 입학한 사람만 센다. 비율(`seniorRate`)만 주고 누구인지는 주지 않는다
+- **트랙별 흥미유형은 학교 자료에 없어서 팀이 정한 값**이다 (`HollandTypes`). 웹공학·빅데이터·모바일소프트웨어·UX/UI디자인은 v2 시안 값, 나머지 16개는 직접 정한 값이라 확인이 필요하다
 
 ## 진로 자동 추천 (`CareerSuggester`, /careers, 이슈 #12)
 
