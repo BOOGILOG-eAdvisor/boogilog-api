@@ -11,21 +11,29 @@ import com.boogilog.api.roadmap.graduation.TrackCurriculum;
 import com.boogilog.api.roadmap.recommend.TrackScorer.GradedCourse;
 import com.boogilog.api.roadmap.recommend.dto.TrackRecommendationRequest;
 import com.boogilog.api.roadmap.recommend.dto.TrackRecommendationResponse;
+import com.boogilog.api.roadmap.recommend.dto.TrackRecommendationResponse.Combo;
 import com.boogilog.api.roadmap.recommend.dto.TrackRecommendationResponse.Item;
 import com.boogilog.api.roadmap.recommend.dto.TrackRecommendationResponse.Senior;
+import com.boogilog.api.roadmap.recommend.dto.TrackRecommendationResponse.TrackRef;
+import com.boogilog.api.roadmap.recommend.dto.TrackRecommendationResponse.TrackScore;
 import com.boogilog.api.roadmap.school.AcademicUnit;
 import com.boogilog.api.roadmap.school.AcademicUnitRepository;
 import com.boogilog.api.roadmap.school.CurriculumCourse;
 import com.boogilog.api.roadmap.school.CurriculumCourseRepository;
 import com.boogilog.api.roadmap.school.DataStatus;
+import com.boogilog.api.roadmap.senior.SeniorCareers;
 import com.boogilog.api.roadmap.senior.SeniorService;
+import com.boogilog.api.roadmap.student.StudentProfile;
+import com.boogilog.api.roadmap.student.StudentProfileRepository;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
@@ -45,34 +53,87 @@ public class TrackRecommendationService {
     private final CourseCompletionRepository completionRepository;
     private final CourseCompletionService completionService;
     private final SeniorService seniorService;
+    private final SeniorCareers seniorCareers;
+    private final StudentProfileRepository profileRepository;
     private final TrackCareerCatalog careerCatalog;
 
     @Transactional(readOnly = true)
     public TrackRecommendationResponse recommend(Long userId, TrackRecommendationRequest req) {
-        if (req.admissionUnitId() != null && !unitRepository.existsById(req.admissionUnitId())) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "입학 학과를 찾을 수 없어요");
+        AcademicUnit admission = admissionUnit(userId, req);
+        String admissionUnitId = admission == null ? null : admission.getUnitId();
+        Map<String, AcademicUnit> units = unitRepository.findAll().stream()
+                .collect(Collectors.toMap(AcademicUnit::getUnitId, Function.identity()));
+        // 상상력인재학부처럼 아직 학부를 안 정한 소속이면 입학 학과가 없는 것으로 본다
+        boolean undecided = admission != null && "학부".equals(admission.getUnitType());
+        Set<String> homeIds = admission == null || undecided ? Set.of() : units.values().stream()
+                .filter(u -> isHome(u, admission)).map(AcademicUnit::getUnitId).collect(Collectors.toSet());
+
+        List<TrackCurriculum> candidates = candidates(admissionUnitId);
+        boolean homeReady = candidates.stream().anyMatch(t -> homeIds.contains(t.unitId()));
+        RecommendScope scope = req.scope() == null ? RecommendScope.SCHOOL : req.scope();
+        String notice = null;
+        if (scope == RecommendScope.DEPARTMENT) {
+            if (admission == null) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "우리 학부 안에서 추천받으려면 입학 학과를 알려 주세요");
+            }
+            if (undecided) {
+                scope = RecommendScope.SCHOOL;
+                notice = "아직 학부가 정해지지 않아서 학교 전체 트랙에서 추천했어요";
+            } else {
+                candidates = candidates.stream().filter(t -> homeIds.contains(t.unitId())).toList();
+                notice = homeReady ? null : "우리 학부 트랙은 교육과정 자료를 준비하고 있어요. 학교 전체로 바꿔 보세요";
+            }
+        } else if (!homeIds.isEmpty() && !homeReady) {
+            notice = "우리 학부 트랙은 교육과정 자료를 준비하고 있어서 다른 학부 트랙만 추천했어요";
         }
-        List<TrackCurriculum> candidates = candidates(req.admissionUnitId());
 
         List<GradedCourse> graded = gradedCourses(userId, req);
         List<Item> byGrades = TrackScorer.byGrades(graded, candidates);
         List<Item> byCareer = TrackScorer.byCareer(req.careerCategory(), req.interests(),
                 req.assessment() == null ? null : req.assessment().topJobs(), candidates, TrackProfile.DEFAULTS);
 
-        TrackRecommendationResponse.Combination combination = TrackScorer.combine(byGrades, byCareer);
+        Map<String, String> departments = new HashMap<>();
+        units.values().forEach(u -> departments.put(u.getUnitId(), u.getDepartmentName()));
+        List<TrackScore> scores = ComboScorer.score(new ComboScorer.Input(req.careerCategory(), req.interests(),
+                        req.assessment() == null ? null : req.assessment().hollandCode(),
+                        seniorCareers.trackShares(userId, req.careerCategory()), passedCourses(userId, req)),
+                candidates, TrackProfile.DEFAULTS, departments);
+        List<Combo> combos = ComboScorer.combos(scores, homeIds, admissionUnitId);
+
+        TrackRef bestHome = scores.stream().filter(s -> homeIds.contains(s.unitId()))
+                .min(ComboScorer.better(admissionUnitId)).map(s -> new TrackRef(s.unitId(), s.name())).orElse(null);
+        TrackRecommendationResponse.Combination combination =
+                TrackScorer.homeFirst(TrackScorer.combine(byGrades, byCareer), homeIds, bestHome);
         return new TrackRecommendationResponse(byGrades, byCareer, combination, seniors(userId, req, combination),
-                preparing(req));
+                preparing(req, admissionUnitId, scope == RecommendScope.DEPARTMENT ? homeIds : units.keySet()),
+                combos, scope, notice);
+    }
+
+    /** 요청에 넣은 입학 학과. 비우면 저장된 내 프로필에서 찾는다 (없으면 null) */
+    private AcademicUnit admissionUnit(Long userId, TrackRecommendationRequest req) {
+        if (req.admissionUnitId() != null) {
+            return unitRepository.findById(req.admissionUnitId())
+                    .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "입학 학과를 찾을 수 없어요"));
+        }
+        return userId == null ? null : profileRepository.findById(userId).map(StudentProfile::getAdmissionUnitId)
+                .flatMap(unitRepository::findById).orElse(null);
+    }
+
+    /** 입학한 바로 그 학과이거나 같은 학부의 트랙 */
+    private static boolean isHome(AcademicUnit unit, AcademicUnit admission) {
+        return unit.getUnitId().equals(admission.getUnitId()) || (unit.isTrack() && admission.getDepartmentName() != null
+                && admission.getDepartmentName().equals(unit.getDepartmentName()));
     }
 
     /**
      * 희망 진로·관심사와 맞지만 교육과정 자료가 아직 없는 트랙. 로드맵을 못 만드니 추천과 섞지 않고 따로 준다.
      * 학과는 고를 수 있는 트랙이 아니라서 입학한 학과일 때만 넣는다.
      */
-    private List<Item> preparing(TrackRecommendationRequest req) {
+    private List<Item> preparing(TrackRecommendationRequest req, String admissionUnitId, Set<String> inScope) {
         Set<String> supported = new HashSet<>(curriculumRepository.findUnitIdsWithCurriculum());
         Map<String, String> names = unitRepository.findAll().stream()
-                .filter(u -> !supported.contains(u.getUnitId()))
-                .filter(u -> "트랙".equals(u.getUnitType()) || u.getUnitId().equals(req.admissionUnitId()))
+                .filter(u -> !supported.contains(u.getUnitId()) && inScope.contains(u.getUnitId()))
+                .filter(u -> "트랙".equals(u.getUnitType()) || u.getUnitId().equals(admissionUnitId))
                 .collect(Collectors.toMap(AcademicUnit::getUnitId, AcademicUnit::getDisplayName));
         List<String> keywords = new ArrayList<>();
         if (req.careerCategory() != null) {
@@ -114,6 +175,25 @@ public class TrackRecommendationService {
                 .forEach(u -> result.add(
                         TrackCurriculum.of(u.getUnitId(), u.getDisplayName(), byUnit.get(u.getUnitId()))));
         return result;
+    }
+
+    /** 통과한 과목코드. 성적은 아직 몰라도 되고(온보딩에서 과목만 고른 경우), F·NP 는 뺀다 */
+    private Set<String> passedCourses(Long userId, TrackRecommendationRequest req) {
+        if (req.grades() != null && !req.grades().isEmpty()) {
+            return req.grades().stream().filter(g -> g.courseCode() != null && passed(g.grade()))
+                    .map(g -> g.courseCode().trim().toUpperCase()).collect(Collectors.toSet());
+        }
+        if (userId == null) {
+            return Set.of();
+        }
+        return CreditAnalyzer.latestCompleted(
+                        completionRepository.findByUserIdOrderByAcademicYearAscSemesterAscIdAsc(userId)).stream()
+                .filter(c -> c.getMatchCode() != null && passed(c.getGradeValue()))
+                .map(CourseCompletion::getMatchCode).collect(Collectors.toSet());
+    }
+
+    private static boolean passed(String grade) {
+        return grade == null || !Set.of("F", "NP").contains(grade.trim().toUpperCase());
     }
 
     /** 요청에 성적을 넣었으면 그것을, 아니면 저장된 내 이수 내역(재수강은 마지막 것)을 쓴다 */

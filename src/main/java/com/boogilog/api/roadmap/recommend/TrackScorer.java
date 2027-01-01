@@ -13,6 +13,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * 트랙 추천 점수 계산 (규칙 기반, DB 없이 테스트 가능). 점수는 모두 0~100.
@@ -107,11 +108,7 @@ public final class TrackScorer {
         List<Item> items = new ArrayList<>();
         for (TrackCurriculum t : tracks) {
             TrackProfile p = profiles.get(t.unitId());
-            List<String> words = new ArrayList<>();
-            if (p != null) {
-                words.addAll(p.keywords());
-                words.addAll(p.careers());
-            }
+            List<String> words = wordsOf(p);
             List<String> careerHits = careerTokens.stream().filter(tok -> matchesAny(tok, words)).toList();
             List<String> jobHits = jobList.stream().filter(job -> jobMatches(job, p)).toList();
             List<String> interestHits = new ArrayList<>();
@@ -191,6 +188,20 @@ public final class TrackScorer {
                         + Josa.attach(g.name(), "을", "를") + " 2트랙으로 조합해 보세요");
     }
 
+    /**
+     * 1트랙은 입학 학과 우선 (이슈 #2). 제안한 1트랙이 입학 학과(학부) 트랙이 아니면,
+     * 2트랙이 입학 학과 트랙일 때는 둘을 바꾸고, 아니면 bestHome 을 1트랙으로 넣고 원래 1트랙을 2트랙으로 민다.
+     */
+    public static Combination homeFirst(Combination c, Set<String> homeIds, TrackRef bestHome) {
+        if (c.track1() == null || bestHome == null || homeIds.contains(c.track1().unitId())) {
+            return c;
+        }
+        TrackRef first = c.track2() != null && homeIds.contains(c.track2().unitId()) ? c.track2() : bestHome;
+        return new Combination(c.type(), first, c.track1(), "1트랙은 입학한 학과를 먼저 추천해요. "
+                + Josa.attach(first.name(), "을", "를") + " 1트랙, " + Josa.attach(c.track1().name(), "을", "를")
+                + " 2트랙으로 조합해 보세요");
+    }
+
     private static TrackRef bestOther(List<Item> byGrades, List<Item> byCareer, String exclude) {
         Map<String, Double> sum = new HashMap<>();
         Map<String, String> names = new HashMap<>();
@@ -251,13 +262,34 @@ public final class TrackScorer {
         return p.keywords().stream().map(TrackScorer::norm).anyMatch(k -> k.length() >= 2 && j.contains(k));
     }
 
+    /** 관심 분야 하나가 트랙 키워드·진로나 교육과정 과목명과 맞는지 */
+    static boolean interestMatches(String interest, TrackCurriculum t, TrackProfile p) {
+        return courseMatching(interest, t) != null
+                || tokens(interest).stream().anyMatch(tok -> matchesAny(tok, wordsOf(p)));
+    }
+
+    /** 희망 진로 낱말 중 트랙 키워드·진로와 맞는 개수 */
+    static long careerHits(String career, TrackProfile p) {
+        return tokens(career).stream().filter(tok -> matchesAny(tok, wordsOf(p))).count();
+    }
+
+    private static List<String> wordsOf(TrackProfile p) {
+        List<String> words = new ArrayList<>();
+        if (p != null) {
+            words.addAll(p.keywords());
+            words.addAll(p.careers());
+        }
+        return words;
+    }
+
     private static String courseMatching(String interest, TrackCurriculum t) {
         for (String tok : tokens(interest)) {
             if (tok.length() < 2) {
                 continue;
             }
             for (var c : t.byCode().values()) {
-                if (norm(c.getReportedCourseName()).contains(tok)) {
+                // 캡스톤디자인은 거의 모든 트랙에 있어서 관심 분야 "디자인"과 맞는 것으로 보지 않는다
+                if (norm(c.getReportedCourseName()).replace("캡스톤디자인", "").contains(tok)) {
                     return c.getReportedCourseName();
                 }
             }
@@ -269,12 +301,12 @@ public final class TrackScorer {
         return s == null ? "" : s.replaceAll("\\s+", "").toLowerCase(Locale.ROOT);
     }
 
-    private static List<String> clean(List<String> list) {
+    static List<String> clean(List<String> list) {
         return list == null ? List.of()
                 : list.stream().filter(Objects::nonNull).map(String::trim).filter(s -> !s.isEmpty()).toList();
     }
 
-    private static double ratio(int hit, int total) {
+    static double ratio(int hit, int total) {
         return total == 0 ? 0 : (double) hit / total;
     }
 
