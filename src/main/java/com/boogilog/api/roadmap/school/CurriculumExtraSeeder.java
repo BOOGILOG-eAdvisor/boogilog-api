@@ -88,7 +88,7 @@ public class CurriculumExtraSeeder {
                         Integer.class, code);
                 if (inCatalog != null && inCatalog == 0) {
                     jdbc.update("INSERT INTO course_catalog (course_code, course_name, name_status) VALUES (?, ?, ?)",
-                            code, r.get(5), code.startsWith("X") ? "unverified" : "verified");
+                            code, r.get(5), code.startsWith("X") ? "needs_review" : "verified");
                 }
                 String unitName = jdbc.queryForObject("SELECT unit_name FROM academic_units WHERE unit_id = ?",
                         String.class, unit);
