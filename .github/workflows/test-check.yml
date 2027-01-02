@@ -11,4 +11,4 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - run: chmod +x gradlew && ./gradlew test --no-daemon
+      - run: chmod +x gradlew && (./gradlew test --no-daemon || (grep -rh -A2 'Exception: ' build/test-results | grep -v '^\s*at ' | sort | uniq -c | sort -rn | head -40; exit 1))

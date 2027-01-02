@@ -31,6 +31,14 @@ public class ImageStore implements InitializingBean {
 
     @Override
     public void afterPropertiesSet() {
+        try {
+            createTable();
+        } catch (RuntimeException e) {
+            log.warn("uploaded_images 테이블을 만들지 못했어요: {}", e.getMessage());
+        }
+    }
+
+    private void createTable() {
         String blob = isMysql() ? "MEDIUMBLOB" : "BLOB";
         jdbc.execute("CREATE TABLE IF NOT EXISTS uploaded_images ("
                 + "id BIGINT AUTO_INCREMENT PRIMARY KEY, "
