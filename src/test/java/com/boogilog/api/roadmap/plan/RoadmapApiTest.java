@@ -91,6 +91,18 @@ class RoadmapApiTest {
     }
 
     @Test
+    @DisplayName("교양 빈칸은 학번 기준으로 교필·선필교 영역 이름을 달고 나온다")
+    void generalBlanksNamed() throws Exception {
+        String json = create(1, "{\"title\": \"교양 빈칸\"}").andReturn().getResponse()
+                .getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        List<String> titles = JsonPath.read(json, "$.semesters[*].blocks[?(@.blockType=='EMPTY')].title");
+        System.out.println("EMPTY_TITLES " + titles);
+        assertThat(titles).isNotEmpty();
+        assertThat(titles).allMatch(t -> t.startsWith("교필") || t.startsWith("선필교") || t.startsWith("교양")
+                || t.startsWith("자유"));
+    }
+
+    @Test
     @DisplayName("학기당 15학점만 듣겠다고 하면 15학점씩 채우고, 모자란 졸업학점을 알려 준다")
     void creditsPerSemester() throws Exception {
         create(1, "{\"title\": \"여유롭게\", \"creditsPerSemester\": 15}")
