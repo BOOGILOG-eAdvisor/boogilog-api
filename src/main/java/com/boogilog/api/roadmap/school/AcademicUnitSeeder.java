@@ -35,6 +35,7 @@ public class AcademicUnitSeeder {
 
     private final JdbcTemplate jdbc;
 
+    @org.springframework.core.annotation.Order(1)
     @EventListener(ApplicationReadyEvent.class)
     public void addMissingUnits() {
         int added = 0;
