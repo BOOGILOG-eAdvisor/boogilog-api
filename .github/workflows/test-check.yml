@@ -11,4 +11,4 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - run: chmod +x gradlew && ./gradlew test --no-daemon --tests "*plan.RoadmapApiTest" -i | grep -a "EMPTY_TITLES\|FAILED\|Tests" 
+      - run: chmod +x gradlew && ./gradlew test --no-daemon --tests "*plan.RoadmapApiTest" ; grep -rha "EMPTY_TITLES" build/test-results | head -3 
