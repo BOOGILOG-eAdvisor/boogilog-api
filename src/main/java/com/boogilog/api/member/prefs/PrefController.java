@@ -31,9 +31,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 public class PrefController implements InitializingBean {
 
-    static final Set<String> KEYS = Set.of("programs", "portfolio", "external-saved", "room3d", "certs");
+    static final Set<String> KEYS = Set.of("programs", "portfolio", "external-saved", "room3d", "room3d-thumb", "certs");
     /** 남의 부기홈에서 볼 수 있는 값 */
-    static final Set<String> PUBLIC_KEYS = Set.of("room3d");
+    static final Set<String> PUBLIC_KEYS = Set.of("room3d", "room3d-thumb");
     static final int MAX_CHARS = 60_000;
 
     private final JdbcTemplate jdbc;
