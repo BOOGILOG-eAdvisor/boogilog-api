@@ -15,6 +15,7 @@ jobs:
         run: |
           chmod +x gradlew
           if ! ./gradlew test --no-daemon; then
-            grep -rh -A3 "Exception: " build/test-results | grep -v "^\s*at " | sort | uniq -c | sort -rn | head -40
+            grep -rhoa '<failure message="[^"]*' build/test-results | cut -c1-600 | head -40
+            grep -rha "테이블을 만들지\|학부·학과\|WARN" build/test-results | head -20
             exit 1
           fi

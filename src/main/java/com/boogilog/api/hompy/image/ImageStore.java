@@ -44,7 +44,7 @@ public class ImageStore implements InitializingBean {
                 + "id BIGINT AUTO_INCREMENT PRIMARY KEY, "
                 + "user_id BIGINT NOT NULL, "
                 + "content_type VARCHAR(50) NOT NULL, "
-                + "bytes " + blob + " NOT NULL, "
+                + "image_data " + blob + " NOT NULL, "
                 + "created_at DATETIME NOT NULL)");
     }
 
@@ -62,7 +62,7 @@ public class ImageStore implements InitializingBean {
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(c -> {
             PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO uploaded_images (user_id, content_type, bytes, created_at) VALUES (?, ?, ?, ?)",
+                    "INSERT INTO uploaded_images (user_id, content_type, image_data, created_at) VALUES (?, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS);
             ps.setLong(1, userId);
             ps.setString(2, contentType);
@@ -75,7 +75,7 @@ public class ImageStore implements InitializingBean {
     }
 
     public Optional<Image> find(long id) {
-        List<Image> rows = jdbc.query("SELECT id, user_id, content_type, bytes FROM uploaded_images WHERE id = ?",
+        List<Image> rows = jdbc.query("SELECT id, user_id, content_type, image_data FROM uploaded_images WHERE id = ?",
                 (rs, i) -> new Image(rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getBytes(4)), id);
         return rows.stream().findFirst();
     }
