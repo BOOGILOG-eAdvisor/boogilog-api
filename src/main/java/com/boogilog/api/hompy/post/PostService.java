@@ -31,6 +31,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class PostService {
 
+    private final com.boogilog.api.ai.PostSummarizer summarizer;
+
     private static final int MAX_PINNED = 3;
 
     private final PostRepository postRepository;
@@ -58,6 +60,7 @@ public class PostService {
         RoomObject object = roomObjectRepository.save(new RoomObject(
                 userId, objectPicker.pick(request.category(), achieved, request.kind()), post));
 
+        summarizer.afterCommit(post.getId(), post.getTitle(), post.getContent());
         return new PostCreateResponse(PostResponse.from(post), RoomObjectResponse.from(object));
     }
 
