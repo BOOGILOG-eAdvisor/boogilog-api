@@ -27,6 +27,7 @@ public class CourseSearchService {
     private final CourseOfferingRepository offeringRepository;
     private final CurriculumCourseRepository curriculumRepository;
     private final AcademicUnitRepository unitRepository;
+    private final com.boogilog.api.roadmap.gened.GeneralEducationCatalog generalEducation;
 
     @Transactional(readOnly = true)
     public List<CourseResponse> search(String keyword, String semester, int page, int size) {
@@ -61,7 +62,7 @@ public class CourseSearchService {
                 curriculum.getOrDefault(c.getCourseCode(), List.of()), unitNames)).toList();
     }
 
-    private static CourseResponse toResponse(CourseCatalog course, List<String> offered,
+    private CourseResponse toResponse(CourseCatalog course, List<String> offered,
                                              List<CurriculumCourse> rows, Map<String, String> unitNames) {
         String code = course.getCourseCode();
         String name = course.getCourseName() != null || rows.isEmpty()
@@ -70,7 +71,13 @@ public class CourseSearchService {
         String category = categories.size() == 1 ? categories.get(0)
                 : categories.isEmpty() && isGeneral(code) ? "교양" : null;
         List<BigDecimal> credits = rows.stream().map(CurriculumCourse::getCredits).distinct().toList();
-        return new CourseResponse(code, name, category, credits.size() == 1 ? credits.get(0) : null, offered,
+        var ge = generalEducation.find(code).orElse(null);
+        BigDecimal credit = credits.size() == 1 ? credits.get(0)
+                : ge != null && ge.credits() > 0 ? BigDecimal.valueOf(ge.credits()) : null;
+        if (category == null && ge != null && rows.isEmpty()) {
+            category = "교양";
+        }
+        return new CourseResponse(code, name, category, credit, offered,
                 rows.stream().filter(r -> r.getAcademicUnitId() != null)
                         .map(r -> new CourseResponse.Track(r.getAcademicUnitId(),
                                 unitNames.getOrDefault(r.getAcademicUnitId(), r.getSourceUnitName()),

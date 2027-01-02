@@ -1,0 +1,389 @@
+{
+  "schemaVersion": "1.0.0",
+  "institution": "한성대학교",
+  "preparedDate": "2027-01-02",
+  "sourceCoverage": {
+    "courseCatalog": "공개 교육과정 HTML 조회 시점",
+    "timetableThrough": "2026-1",
+    "newerSemesterVerified": false,
+    "sources": [
+      "https://www.hansung.ac.kr/hansung/6219/subview.do",
+      "https://www.hansung.ac.kr/bbs/hansung/2127/60429/download.do"
+    ]
+  },
+  "areaCodes": {
+    "ART": "예술과 스포츠 상상력",
+    "HUMANITIES": "인문학적 상상력",
+    "SOCIAL": "사회과학적 상상력",
+    "NATURAL": "과학기술 상상력",
+    "CONVERGENCE": "융합적 상상력",
+    "KOREAN": "한국어 집중 과목군"
+  },
+  "categoryCodes": {
+    "교필": "REQUIRED",
+    "선필교": "DISTRIBUTION",
+    "일교": "GENERAL",
+    "일선": "FREE_ELECTIVE",
+    "구교필": "LEGACY_REQUIRED"
+  },
+  "rules": [
+    {
+      "id": "HSU_2019_2023",
+      "entryYearMin": 2019,
+      "entryYearMax": 2023,
+      "totalGeneralEducationCreditsMin": 28,
+      "requiredGroups": [
+        {
+          "id": "EXPRESSION",
+          "label": "사고와 표현",
+          "chooseAtLeast": 1,
+          "courseCodes": [
+            "GEN0925",
+            "REQ0021",
+            "REQ0022"
+          ],
+          "creditByCode": {
+            "GEN0925": 3,
+            "REQ0021": 2,
+            "REQ0022": 2
+          },
+          "manualReviewCourseCodes": [
+            "REQ0020",
+            "REQ0023"
+          ]
+        },
+        {
+          "id": "ENGLISH_RW",
+          "label": "영어커뮤니케이션 독해·작문",
+          "chooseAtLeast": 1,
+          "courseCodes": [
+            "REQ0311",
+            "REQ0312",
+            "REQ0313"
+          ],
+          "creditByCode": {
+            "REQ0311": 2,
+            "REQ0312": 2,
+            "REQ0313": 2
+          }
+        },
+        {
+          "id": "ENGLISH_LS",
+          "label": "영어커뮤니케이션 청취·회화",
+          "chooseAtLeast": 1,
+          "courseCodes": [
+            "REQ0421",
+            "REQ0422",
+            "REQ0423"
+          ],
+          "creditByCode": {
+            "REQ0421": 2,
+            "REQ0422": 2,
+            "REQ0423": 2
+          }
+        },
+        {
+          "id": "AI_SW",
+          "label": "AI와 SW 기초 또는 코딩 첫걸음",
+          "chooseAtLeast": 1,
+          "courseCodes": [
+            "GEN0926",
+            "REQ0018"
+          ],
+          "creditByCode": {
+            "GEN0926": 3,
+            "REQ0018": 2
+          }
+        }
+      ],
+      "requiredCreditsPublishedRange": [
+        8,
+        10
+      ],
+      "distribution": {
+        "areaCodes": [
+          "ART",
+          "HUMANITIES",
+          "SOCIAL",
+          "NATURAL",
+          "CONVERGENCE"
+        ],
+        "distinctAreasMin": 3,
+        "coursesPerAreaMin": 1,
+        "creditsMin": null,
+        "publishedSubtotalCreditsRange": [
+          7,
+          9
+        ],
+        "note": "공식 표는 영역별 학점에 대시와 소계 7~9 표시. 별도 고정 하한인지는 미확인; 3개 영역 각 1과목을 확정 조건으로 하고 7 미만일 경우 수동 검토."
+      },
+      "flexibleCreditsPublishedRange": [
+        9,
+        13
+      ],
+      "legacyAreaCreditFile": "교양과목_대체인정.csv",
+      "sourceLocator": "guide:L1594-1746"
+    },
+    {
+      "id": "HSU_2024_ONWARD",
+      "entryYearMin": 2024,
+      "entryYearMax": null,
+      "totalGeneralEducationCreditsMin": 31,
+      "requiredGroups": [
+        {
+          "id": "EXPRESSION",
+          "label": "사고와 표현",
+          "chooseAtLeast": 1,
+          "courseCodes": [
+            "GEN0925"
+          ],
+          "creditByCode": {
+            "GEN0925": 3
+          }
+        },
+        {
+          "id": "ENGLISH_RW",
+          "label": "영어커뮤니케이션 독해·작문",
+          "chooseAtLeast": 1,
+          "courseCodes": [
+            "REQ0311",
+            "REQ0312",
+            "REQ0313"
+          ],
+          "creditByCode": {
+            "REQ0311": 2,
+            "REQ0312": 2,
+            "REQ0313": 2
+          }
+        },
+        {
+          "id": "ENGLISH_LS",
+          "label": "영어커뮤니케이션 청취·회화",
+          "chooseAtLeast": 1,
+          "courseCodes": [
+            "REQ0421",
+            "REQ0422",
+            "REQ0423"
+          ],
+          "creditByCode": {
+            "REQ0421": 2,
+            "REQ0422": 2,
+            "REQ0423": 2
+          }
+        },
+        {
+          "id": "AI_SW",
+          "label": "AI와 SW 기초",
+          "chooseAtLeast": 1,
+          "courseCodes": [
+            "GEN0926"
+          ],
+          "creditByCode": {
+            "GEN0926": 3
+          }
+        },
+        {
+          "id": "IMAGINANS",
+          "label": "한성 이마기난스",
+          "chooseAtLeast": 1,
+          "courseCodes": [
+            "GEN0924"
+          ],
+          "creditByCode": {
+            "GEN0924": 3
+          }
+        }
+      ],
+      "requiredCreditsMin": 13,
+      "distribution": {
+        "areaCodes": [
+          "ART",
+          "HUMANITIES",
+          "SOCIAL",
+          "NATURAL",
+          "CONVERGENCE"
+        ],
+        "distinctAreasMin": 4,
+        "coursesPerAreaMin": 1,
+        "creditsMin": 15
+      },
+      "flexibleCreditsMin": 3,
+      "flexibleCreditsHow": "교필 및 선필교 충족에 배정한 학점 외 인정 교양·일반선택 등의 학점. 중복배정 금지.",
+      "sourceLocator": "guide:L1482-1502"
+    }
+  ],
+  "exceptions": [
+    {
+      "id": "IMAGINATION_TALENT_2025",
+      "entryYearMin": 2025,
+      "departmentName": "상상력인재학부",
+      "replaceRequiredGroupId": "IMAGINANS",
+      "replacementGroup": {
+        "id": "MAJOR_EXPLORATION",
+        "label": "AI+X 전공탐색",
+        "chooseAtLeast": 1,
+        "courseCodes": [
+          "GEN1041"
+        ],
+        "creditByCode": {
+          "GEN1041": 3
+        }
+      },
+      "reclassify": {
+        "GEN0924": "일교"
+      },
+      "sourceLocator": "guide:L1479-1480",
+      "verifyStudentDepartment": true
+    },
+    {
+      "id": "GLOBAL_TALENT",
+      "departmentNames": [
+        "글로벌인재대학",
+        "글로벌인재학부"
+      ],
+      "requiresManualConfirmation": true,
+      "totalGeneralEducationCreditsMin": 31,
+      "requiredCreditsMin": 13,
+      "requiredGroups": [
+        {
+          "id": "GEN0996",
+          "label": "창의적 사고와 한국어 작문",
+          "chooseAtLeast": 1,
+          "courseCodes": [
+            "GEN0996"
+          ],
+          "creditByCode": {
+            "GEN0996": 3
+          }
+        },
+        {
+          "id": "GEN0995",
+          "label": "학술적 소통을 위한 한국어 청취",
+          "chooseAtLeast": 1,
+          "courseCodes": [
+            "GEN0995"
+          ],
+          "creditByCode": {
+            "GEN0995": 3
+          }
+        },
+        {
+          "id": "GEN0999",
+          "label": "비판적 사고와 한국어 독해",
+          "chooseAtLeast": 1,
+          "courseCodes": [
+            "GEN0999"
+          ],
+          "creditByCode": {
+            "GEN0999": 3
+          }
+        },
+        {
+          "id": "GEN1000",
+          "label": "한국어 발표와 토론",
+          "chooseAtLeast": 1,
+          "courseCodes": [
+            "GEN1000"
+          ],
+          "creditByCode": {
+            "GEN1000": 3
+          }
+        },
+        {
+          "id": "GEN0994",
+          "label": "유학생을 위한 대학생활 길라잡이",
+          "chooseAtLeast": 1,
+          "courseCodes": [
+            "GEN0994"
+          ],
+          "creditByCode": {
+            "GEN0994": 1
+          }
+        }
+      ],
+      "distribution": {
+        "areaCodes": [
+          "ART",
+          "HUMANITIES",
+          "SOCIAL",
+          "NATURAL",
+          "CONVERGENCE",
+          "KOREAN"
+        ],
+        "distinctAreasMin": 3,
+        "coursesPerAreaMin": 1,
+        "creditsMin": 15,
+        "koreanIntensiveCodes": [
+          "GEN0989",
+          "GEN0990",
+          "GEN1001"
+        ],
+        "publishedIntensiveCredits": 9,
+        "publishedOtherAreasCredits": 6
+      },
+      "flexibleCreditsMin": 3,
+      "sourceLocator": "guide:L1506-1592",
+      "note": "대상자 여부 및 9+6학점 세부 조건 확인 후 적용"
+    },
+    {
+      "id": "APPROVED_ENGLISH_EXEMPTION",
+      "requiresManualConfirmation": true,
+      "waivedGroupIds": [
+        "ENGLISH_RW",
+        "ENGLISH_LS"
+      ],
+      "maintainTotalGeneralEducationCredits": true,
+      "note": "공식 면제 확정 증빙이 있을 때만 적용. 면제 학점 자동 생성 금지; 총 31학점 요건 유지(24학번 이후).",
+      "sourceLocator": "guide:L1459-1478"
+    }
+  ],
+  "evaluationPolicy": {
+    "useEarnedCreditsFromTranscript": true,
+    "excludeInProgressAndFailed": true,
+    "repeatCoursesDeduplicateAccordingToTranscript": true,
+    "countEachEarnedCreditOnce": true,
+    "distinctAreaCounting": "학생별 확정 이수구분과 수강 학기별 code-area 근거 우선. 영역 변경 과목은 이전 이수분의 개편 후 인정 규칙을 대학에 확인. areaCode가 있고 autoAreaEligible=true여도 최신 확인학기 이후에는 미확정 표시. 학기 근거가 없으면 잠정 결과; 학적부 확인.",
+    "unknownArea": "Do not infer; mark NEEDS_REVIEW; do not declare final pass/fail based on missing data.",
+    "generalElectiveCreditAllocation": "학적부 이수구분 및 졸업요건에 따른 중복 없는 배정을 확인. 교양 합계에 기계적으로 모든 일반선택 합산 금지.",
+    "unsupported": [
+      "2018학번 이전",
+      "편입생",
+      "특수 교육과정"
+    ],
+    "ambiguousRequirements": "19~23학번 소계 최저 7학점의 독립 요건과 특수학과 예외는 학교 확인 필요.",
+    "recommendations": "미래 개설 여부는 실제 해당 학기 시간표로 확인. TIMETABLE_ONLY 과목은 미래 자동 추천 제외."
+  },
+  "validationExamples": [
+    {
+      "entryYear": 2023,
+      "total": 28,
+      "requiredGroupsPassed": 4,
+      "distinctAreas": 3,
+      "expected": "standard checks pass; review if distribution subtotal <7 or transcript conflict"
+    },
+    {
+      "entryYear": 2024,
+      "total": 31,
+      "requiredGroupsPassed": 5,
+      "distributionCredits": 15,
+      "distinctAreas": 3,
+      "expected": "FAIL_AREA_COUNT"
+    },
+    {
+      "entryYear": 2024,
+      "total": 31,
+      "requiredGroupsPassed": 5,
+      "distributionCredits": 12,
+      "distinctAreas": 4,
+      "expected": "FAIL_DISTRIBUTION_CREDITS"
+    },
+    {
+      "entryYear": 2024,
+      "total": 31,
+      "requiredGroupsPassed": 5,
+      "distributionCredits": 15,
+      "distinctAreas": 4,
+      "expected": "standard checks pass if no exceptions or incomplete data"
+    }
+  ]
+}
