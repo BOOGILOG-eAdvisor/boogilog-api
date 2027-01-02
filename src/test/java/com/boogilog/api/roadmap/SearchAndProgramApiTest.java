@@ -55,6 +55,15 @@ class SearchAndProgramApiTest {
     }
 
     @Test
+    @DisplayName("2024~2025 강의시간표에만 있는 과목(작업경영)도 검색된다")
+    void searchPastCourses() throws Exception {
+        mvc.perform(get("/courses").param("keyword", "작업경영"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.courseCode=='CTE0023')].credits").value(3.0))
+                .andExpect(jsonPath("$[?(@.courseCode=='CTE0023')].category").value("전기"));
+    }
+
+    @Test
     @DisplayName("교양도 검색되고, 학점은 교양 데이터에서 채운다")
     void searchGeneralCourses() throws Exception {
         mvc.perform(get("/courses").param("keyword", "GEN0912"))
