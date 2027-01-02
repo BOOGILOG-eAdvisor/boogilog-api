@@ -28,6 +28,7 @@ public class CourseSearchService {
     private final CurriculumCourseRepository curriculumRepository;
     private final AcademicUnitRepository unitRepository;
     private final com.boogilog.api.roadmap.gened.GeneralEducationCatalog generalEducation;
+    private final PastCourseCatalog pastCourses;
 
     @Transactional(readOnly = true)
     public List<CourseResponse> search(String keyword, String semester, int page, int size) {
@@ -76,6 +77,18 @@ public class CourseSearchService {
                 : ge != null && ge.credits() > 0 ? BigDecimal.valueOf(ge.credits()) : null;
         if (category == null && ge != null && rows.isEmpty()) {
             category = "교양";
+        }
+        var past = pastCourses.find(code).orElse(null);
+        if (past != null) {
+            if (credit == null) {
+                credit = past.credits();
+            }
+            if (category == null && rows.isEmpty()) {
+                category = past.category();
+            }
+            if (offered.isEmpty()) {
+                offered = past.terms();
+            }
         }
         return new CourseResponse(code, name, category, credit, offered,
                 rows.stream().filter(r -> r.getAcademicUnitId() != null)
