@@ -3,3 +3,5 @@
 boogilog:
   auth:
     trust-user-header: true
+  seed:
+    curriculum-extra: false

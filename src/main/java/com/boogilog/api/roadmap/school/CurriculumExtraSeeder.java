@@ -28,13 +28,20 @@ public class CurriculumExtraSeeder {
 
     private final JdbcTemplate jdbc;
 
-    public CurriculumExtraSeeder(JdbcTemplate jdbc) {
+    private final boolean enabled;
+
+    public CurriculumExtraSeeder(JdbcTemplate jdbc,
+                                 @org.springframework.beans.factory.annotation.Value("${boogilog.seed.curriculum-extra:true}") boolean enabled) {
         this.jdbc = jdbc;
+        this.enabled = enabled;
     }
 
     @Order(2)
     @EventListener(ApplicationReadyEvent.class)
     public void addMissingCurricula() {
+        if (!enabled) {
+            return; // 자동 테스트는 원래 시드(일부 트랙만 교육과정)로 엔진 동작을 본다
+        }
         int added = 0;
         try {
             List<List<String>> rows = read();
