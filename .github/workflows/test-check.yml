@@ -1,0 +1,20 @@
+name: test-check
+on:
+  push:
+    branches: [feature/ai]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: test
+        run: |
+          chmod +x gradlew
+          if ! ./gradlew test --no-daemon; then
+            grep -rhoa '<failure message="[^"]*' build/test-results | cut -c1-600 | head -20
+            exit 1
+          fi

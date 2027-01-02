@@ -128,6 +128,14 @@ public class Post {
         }
     }
 
+    /** AI 요약 저장 (null 이면 요약 안 함으로 둠) */
+    public void applyAiSummary(String summary) {
+        if (summary != null && !summary.isBlank()) {
+            this.aiSummary = summary;
+            this.aiStatus = AiStatus.DONE;
+        }
+    }
+
     public void changeDisplayOrder(Integer displayOrder) {
         this.displayOrder = displayOrder;
     }
