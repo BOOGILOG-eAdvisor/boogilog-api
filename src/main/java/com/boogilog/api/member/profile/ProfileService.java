@@ -41,12 +41,13 @@ public class ProfileService {
         String interests = (req.interests() == null) ? null
                 : String.join(ProfileResponse.SEPARATOR, req.interests().stream().map(String::trim).toList());
 
+        // 새 프로필은 값을 다 채운 뒤에 저장한다 (빈 프로필을 먼저 저장하면 MySQL NOT NULL 에러)
         StudentProfile profile = profileRepository.findById(userId)
-                .orElseGet(() -> profileRepository.save(new StudentProfile(userId)));
+                .orElseGet(() -> new StudentProfile(userId));
         profile.update(req.studentNumber(), req.admissionYear(), req.currentGrade(),
                 req.admissionUnitId(), req.admissionType(), req.desiredCareer(),
                 interests, req.bio(), req.avatarKey());
-        return ProfileResponse.from(profile);
+        return ProfileResponse.from(profileRepository.save(profile));
     }
 
     public TrackResponse getTracks(Long userId) {
