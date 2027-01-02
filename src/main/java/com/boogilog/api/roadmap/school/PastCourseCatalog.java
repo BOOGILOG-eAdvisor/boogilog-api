@@ -40,7 +40,7 @@ public class PastCourseCatalog {
                     continue;
                 }
                 courses.put(f.get(0), new Course(f.get(0), f.get(1),
-                        f.get(2).isBlank() ? null : new BigDecimal(f.get(2)),
+                        f.get(2).isBlank() ? null : BigDecimal.valueOf(Double.parseDouble(f.get(2))),
                         f.get(3).isBlank() ? null : f.get(3), List.of(f.get(4).split("/"))));
             }
         } catch (Exception e) {
