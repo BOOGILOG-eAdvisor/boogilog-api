@@ -64,7 +64,7 @@ public class TrackRecommendationService {
         Map<String, AcademicUnit> units = unitRepository.findAll().stream()
                 .collect(Collectors.toMap(AcademicUnit::getUnitId, Function.identity()));
         // 상상력인재학부처럼 아직 학부를 안 정한 소속이면 입학 학과가 없는 것으로 본다
-        boolean undecided = admission != null && "학부".equals(admission.getUnitType());
+        boolean undecided = admission != null && admission.isUndecided();
         Set<String> homeIds = admission == null || undecided ? Set.of() : units.values().stream()
                 .filter(u -> isHome(u, admission)).map(AcademicUnit::getUnitId).collect(Collectors.toSet());
 

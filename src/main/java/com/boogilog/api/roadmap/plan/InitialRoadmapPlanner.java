@@ -14,6 +14,7 @@ import com.boogilog.api.roadmap.graduation.TrackCurriculum;
 import com.boogilog.api.roadmap.recommend.Josa;
 import com.boogilog.api.roadmap.school.CurriculumCourse;
 import com.boogilog.api.roadmap.senior.SeniorCourses.Taken;
+import com.boogilog.api.roadmap.gened.GeneralEducationService;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -85,6 +86,16 @@ public final class InitialRoadmapPlanner {
                             List<CourseCompletion> completions, GraduationRuleSet rules,
                             Map<String, Double> creditLookup, boolean fillFuture, Integer wantedCredits,
                             Map<String, Map<String, Taken>> seniorTaken) {
+        return plan(admissionYear, current, tracks, completions, rules, creditLookup, fillFuture, wantedCredits,
+                seniorTaken, null);
+    }
+
+    /** generalBlanks: 교양 빈칸 (교필·선필교·교양 선택). null 이면 교양 학점만 보고 "교양 선택"으로 채운다 */
+    public static Plan plan(int admissionYear, Term current, List<TrackCurriculum> tracks,
+                            List<CourseCompletion> completions, GraduationRuleSet rules,
+                            Map<String, Double> creditLookup, boolean fillFuture, Integer wantedCredits,
+                            Map<String, Map<String, Taken>> seniorTaken,
+                            List<GeneralEducationService.Blank> generalBlanks) {
         List<PlannedBlock> blocks = new ArrayList<>();
         List<String> warnings = new ArrayList<>();
         double maxCredits = rules.get(MAX_CREDITS_PER_SEMESTER) != null
@@ -242,12 +253,20 @@ public final class InitialRoadmapPlanner {
 
         // 5. 교양·자유 선택 빈칸
         double plannedMajor = ordered.stream().mapToDouble(c -> c.course().getCredits().doubleValue()).sum();
-        double generalGap = gap(rules.get(GENERAL_CREDITS), done.generalCredits());
+        double generalGap = generalBlanks != null
+                ? generalBlanks.stream().mapToDouble(GeneralEducationService.Blank::credits).sum()
+                : gap(rules.get(GENERAL_CREDITS), done.generalCredits());
         double totalGap = gap(rules.get(TOTAL_CREDITS), done.earnedCredits() + plannedMajor + Math.max(0, generalGap));
-        int generalBlocks = (int) Math.ceil(generalGap / EMPTY_BLOCK_CREDITS);
         int freeBlocks = (int) Math.ceil(totalGap / EMPTY_BLOCK_CREDITS);
-        fillEmpty(blocks, load, firstSlot, cap, generalBlocks, "교양 선택",
-                "교양 " + (int) generalGap + "학점 더 필요");
+        if (generalBlanks != null) {
+            for (GeneralEducationService.Blank b : generalBlanks) {
+                fillEmpty(blocks, load, firstSlot, cap, 1, b.title(), b.reason(), b.credits());
+            }
+        } else {
+            int generalBlocks = (int) Math.ceil(generalGap / EMPTY_BLOCK_CREDITS);
+            fillEmpty(blocks, load, firstSlot, cap, generalBlocks, "교양 선택",
+                    "교양 " + (int) generalGap + "학점 더 필요");
+        }
         fillEmpty(blocks, load, firstSlot, cap, freeBlocks, "자유 선택",
                 "졸업학점까지 " + (int) totalGap + "학점 더 필요 (교양·전공 아무거나)");
         // 못 넣은 빈칸은 졸업요건 부족(shortfalls)으로 따로 알려 준다
@@ -320,20 +339,25 @@ public final class InitialRoadmapPlanner {
     /** 빈칸을 앞 학기부터 한 칸씩 돌아가며 넣는다. 못 넣은 개수를 돌려준다 */
     public static int fillEmpty(List<PlannedBlock> blocks, double[] load, int start, double[] cap, int count,
                                  String title, String reason) {
+        return fillEmpty(blocks, load, start, cap, count, title, reason, EMPTY_BLOCK_CREDITS);
+    }
+
+    public static int fillEmpty(List<PlannedBlock> blocks, double[] load, int start, double[] cap, int count,
+                                 String title, String reason, double credits) {
         int placed = 0;
         while (placed < count) {
             int best = -1;
             for (int s = start; s < SLOTS; s++) {
-                if (load[s] + EMPTY_BLOCK_CREDITS <= cap[s] && (best < 0 || load[s] < load[best])) {
+                if (load[s] + credits <= cap[s] && (best < 0 || load[s] < load[best])) {
                     best = s;
                 }
             }
             if (best < 0) {
                 break;
             }
-            load[best] += EMPTY_BLOCK_CREDITS;
+            load[best] += credits;
             blocks.add(new PlannedBlock(year(best), semester(best), BlockType.EMPTY, null, null, title,
-                    EMPTY_BLOCK_CREDITS, BlockStatus.PLANNED, reason, "과목을 골라 채우세요"));
+                    credits, BlockStatus.PLANNED, reason, "과목을 골라 채우세요"));
             placed++;
         }
         return count - placed;

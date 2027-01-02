@@ -5,6 +5,9 @@ import com.boogilog.api.common.auth.TokenService;
 import com.boogilog.api.member.auth.dto.AuthResponse;
 import com.boogilog.api.member.auth.dto.LoginRequest;
 import com.boogilog.api.member.auth.dto.SignupRequest;
+import com.boogilog.api.member.privacy.DisplayNameMode;
+import com.boogilog.api.member.privacy.MemberPrivacyRepository;
+import com.boogilog.api.member.privacy.PrivacySetting;
 import com.boogilog.api.member.user.MemberUserRepository;
 import com.boogilog.api.member.user.User;
 import lombok.RequiredArgsConstructor;
@@ -20,6 +23,7 @@ public class AuthService {
 
     private final MemberUserRepository userRepository;
     private final TokenService tokenService;
+    private final MemberPrivacyRepository privacyRepository;
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
     /** 비밀번호는 BCrypt 해시로만 저장한다 */
@@ -31,6 +35,10 @@ public class AuthService {
         }
         User user = userRepository.save(new User(
                 email, passwordEncoder.encode(request.password()), request.displayName().trim(), false));
+        PrivacySetting privacy = PrivacySetting.defaultsFor(user.getId());
+        privacy.updateV2(Boolean.TRUE.equals(request.showRealName()) ? DisplayNameMode.REAL : DisplayNameMode.NICK,
+                null, null);
+        privacyRepository.save(privacy);
         return new AuthResponse(tokenService.issue(user.getId()), user.getId(), user.getDisplayName());
     }
 

@@ -51,6 +51,7 @@ public class SeniorService {
     private final AcademicUnitRepository unitRepository;
     private final RoadmapRepository roadmapRepository;
     private final RoadmapService roadmapService;
+    private final com.boogilog.api.hompy.home.HomeAccess homeAccess;
 
     public List<SeniorResponse> recommend(Long userId, String unitId, String career, int limit) {
         Set<String> units;
@@ -114,8 +115,9 @@ public class SeniorService {
 
         List<Pick> picks = SeniorPicker.pick(candidates, myCareer, myInterests, limit);
         List<Long> pickedIds = picks.stream().map(Pick::userId).toList();
-        Map<Long, String> names = userRepository.findAllById(pickedIds).stream()
-                .collect(Collectors.toMap(SeniorUser::getId, SeniorUser::getDisplayName));
+        Map<Long, String> names = new java.util.HashMap<>();
+        userRepository.findAllById(pickedIds).forEach(u -> names.put(u.getId(),
+                java.util.Objects.requireNonNullElse(homeAccess.publicName(u.getId(), userId), u.getDisplayName())));
         Map<String, String> unitNames = unitRepository.findAllById(pickedIds.stream()
                         .flatMap(id -> tracks.getOrDefault(id, List.of()).stream()).distinct().toList()).stream()
                 .collect(Collectors.toMap(AcademicUnit::getUnitId, AcademicUnit::getDisplayName));
@@ -178,7 +180,8 @@ public class SeniorService {
                                 showStatus ? b.status() : null, null, null, b.sortOrder()))
                         .toList()))
                 .toList();
-        String name = userRepository.findById(roadmap.getUserId()).map(SeniorUser::getDisplayName)
+        String name = userRepository.findById(roadmap.getUserId())
+                .map(u -> java.util.Objects.requireNonNullElse(homeAccess.publicName(u.getId(), null), u.getDisplayName()))
                 .orElse(UNKNOWN_NAME);
         return new SeniorRoadmapResponse(roadmap.getId(), roadmap.getUserId(), name, roadmap.getTitle(),
                 roadmap.getPostgradPlan(), semesters);

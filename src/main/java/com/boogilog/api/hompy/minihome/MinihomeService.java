@@ -59,6 +59,7 @@ public class MinihomeService {
     private final HomeIntroRepository introRepository;
     private final GoalService goalService;
     private final NotificationService notificationService;
+    private final com.boogilog.api.roadmap.school.AcademicUnitRepository unitRepository;
 
     /**
      * 미니홈피 한 화면. 주인은 언제나 볼 수 있고,
@@ -183,7 +184,18 @@ public class MinihomeService {
                 postRepository.countByUserId(userId),
                 postRepository.findByUserIdOrderByCreatedAtDesc(userId).stream()
                         .filter(post -> post.isVisibleTo(null))
-                        .findFirst().map(post -> post.getCreatedAt()).orElse(null));
+                        .findFirst().map(post -> post.getCreatedAt()).orElse(null),
+                seeTrack ? unitName(tracks.track1()) : null,
+                seeTrack ? unitName(tracks.track2()) : null,
+                homeAccess.classOf(privacy, userId, viewerId),
+                (profile == null || !seeTrack) ? null : profile.getDesiredCareer(),
+                roomObjectRepository.findByUserIdOrderByAcquiredAtAsc(userId).stream()
+                        .map(o -> o.getType().name()).toList());
+    }
+
+    private String unitName(String unitId) {
+        return unitId == null ? null : unitRepository.findById(unitId)
+                .map(com.boogilog.api.roadmap.school.AcademicUnit::getDisplayName).orElse(unitId);
     }
 
     private LikeResponse likes(Long ownerId, Long viewerId) {

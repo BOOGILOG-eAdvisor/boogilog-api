@@ -46,6 +46,17 @@ class RoadmapApiTest {
     }
 
     @Test
+    @DisplayName("트랙 위 학부(컴퓨터공학부)도 목록에 있고, 교육과정은 트랙 것을 합친다")
+    void trackParentDepartment() throws Exception {
+        mvc.perform(get("/units").param("college", "IT공과대학"))
+                .andExpect(jsonPath("$[?(@.unitId=='D05')].name").value("컴퓨터공학부"))
+                .andExpect(jsonPath("$[?(@.unitId=='D05')].hasCurriculum").value(true));
+        mvc.perform(get("/units/D05/curriculum"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.courseCode=='V024004')]", hasSize(1)));
+    }
+
+    @Test
     @DisplayName("2학년 학생의 학업 현황: 남은 학점과 전필 미이수")
     void academicSummary() throws Exception {
         mvc.perform(get("/me/academic-summary").header("X-User-Id", 1))

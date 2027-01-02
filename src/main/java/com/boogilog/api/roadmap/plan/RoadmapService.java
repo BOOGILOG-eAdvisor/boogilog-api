@@ -1,6 +1,8 @@
 package com.boogilog.api.roadmap.plan;
 
 import com.boogilog.api.common.ApiException;
+import com.boogilog.api.roadmap.gened.GeneralEducationCatalog;
+import com.boogilog.api.roadmap.gened.GeneralEducationService;
 import com.boogilog.api.roadmap.completion.CourseCompletion;
 import com.boogilog.api.roadmap.completion.CourseCompletionRepository;
 import com.boogilog.api.roadmap.completion.CourseCompletionService;
@@ -67,6 +69,8 @@ public class RoadmapService {
     private final ForkChangeRepository forkChangeRepository;
     private final SeniorCourses seniorCourses;
     private final Clock clock;
+    private final GeneralEducationService generalEducationService;
+    private final GeneralEducationCatalog generalEducationCatalog;
 
     // ───────────────────────── 로드맵 ─────────────────────────
 
@@ -98,7 +102,8 @@ public class RoadmapService {
         Plan plan = InitialRoadmapPlanner.plan(profile.getAdmissionYear(), Term.of(LocalDate.now(clock)), tracks,
                 completionRepository.findByUserIdOrderByAcademicYearAscSemesterAscIdAsc(userId), rules,
                 completionService.curriculumCredits(), recommended, req.creditsPerSemester(),
-                recommended ? seniorCourses.load(profile, trackIds) : Map.of());
+                recommended ? seniorCourses.load(profile, trackIds) : Map.of(),
+                recommended ? generalEducationService.blanks(userId) : null);
 
         Roadmap roadmap = save(userId, req.title().trim(), req.postgradPlan(), plan.blocks());
         return toResponse(roadmap, plan.warnings(), trackIds);
@@ -348,7 +353,8 @@ public class RoadmapService {
             t.byCode().forEach((code, cc) -> category.merge(code, cc.getCompletionCategory(),
                     (a, b) -> rank(b) > rank(a) ? b : a));
         }
-        Set<String> generalCodes = completionRepository.findGeneralCourseCodes();
+        Set<String> generalCodes = new java.util.HashSet<>(completionRepository.findGeneralCourseCodes());
+        generalEducationCatalog.all().forEach(c -> generalCodes.add(c.code()));
         Map<Long, String> completionCategory = new HashMap<>();
         completionRepository.findByUserIdOrderByAcademicYearAscSemesterAscIdAsc(r.getUserId())
                 .forEach(c -> completionCategory.put(c.getId(), c.getCompletionCategory()));
@@ -434,7 +440,8 @@ public class RoadmapService {
         double extraGeneral = 0;
         double freeBlank = 0;
         double noCode = 0;
-        Set<String> generalCodes = completionRepository.findGeneralCourseCodes();
+        Set<String> generalCodes = new java.util.HashSet<>(completionRepository.findGeneralCourseCodes());
+        generalEducationCatalog.all().forEach(c -> generalCodes.add(c.code()));
         for (RoadmapBlock b : blocksOf(r.getId())) {
             if (b.getStatus() != BlockStatus.PLANNED) {
                 continue; // 들었거나 듣는 중인 과목은 이수 내역으로 센다
@@ -442,7 +449,7 @@ public class RoadmapService {
             if (b.getBlockType() == BlockType.COURSE && b.getCourseCode() != null) {
                 planned.add(new GraduationGapChecker.PlannedCourse(b.getCourseCode(), b.getTitle(), b.credits(),
                         generalCodes.contains(b.getCourseCode())));
-            } else if (b.getBlockType() == BlockType.EMPTY && "교양 선택".equals(b.getTitle())) {
+            } else if (b.getBlockType() == BlockType.EMPTY && GeneralEducationService.isGeneralBlank(b.getTitle())) {
                 extraGeneral += b.credits();
             } else if (b.getBlockType() == BlockType.EMPTY) {
                 freeBlank += b.credits();

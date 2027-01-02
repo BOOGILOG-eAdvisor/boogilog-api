@@ -110,6 +110,93 @@ public class GeneralEducationService {
                 GeneralEducationEvaluator.evaluate(rule, withPlan, catalog), notes);
     }
 
+    /** 로드맵 교양 빈칸 하나. title 예: "교필: 사고와 표현", "선필교: 과학기술", "교양 선택" */
+    public record Blank(String title, String reason, double credits) {
+    }
+
+    /**
+     * 들었거나 듣는 중인 과목 기준으로 교양에 남은 것을 빈칸으로 만든다.
+     * 교필 → 선필교 영역 → 선필교 학점 → 교양 총학점 순. 학번 기준이 없으면 null (예전 방식으로 채움)
+     */
+    @Transactional(readOnly = true)
+    public List<Blank> blanks(Long userId) {
+        StudentProfile profile = profileRepository.findById(userId).orElse(null);
+        if (profile == null) {
+            return null;
+        }
+        String unitName = profile.getAdmissionUnitId() == null ? null
+                : unitRepository.findById(profile.getAdmissionUnitId()).map(AcademicUnit::getUnitName).orElse(null);
+        Rule rule = GeneralEducationRules.select(profile.getAdmissionYear(), unitName);
+        if (rule == null) {
+            return null;
+        }
+        List<Taken> taken = new ArrayList<>();
+        for (CourseCompletion c : completionRepository.findByUserIdOrderByAcademicYearAscSemesterAscIdAsc(userId)) {
+            if (c.getCompletionStatus() == CompletionStatus.COMPLETED
+                    || c.getCompletionStatus() == CompletionStatus.IN_PROGRESS) {
+                taken.add(new Taken(c.getMatchCode(), c.getCourseNameSnapshot(), c.credits(), c.getAcademicYear(),
+                        c.getCompletionCategory()));
+            }
+        }
+        var e = GeneralEducationEvaluator.evaluate(rule, taken, catalog);
+        List<Blank> result = new ArrayList<>();
+        double planned = 0;
+        for (var g : e.requiredGroups()) {
+            if (g.done()) {
+                continue;
+            }
+            double credits = g.options().isEmpty() ? 3 : g.options().get(0).credits();
+            String names = g.options().stream().map(o -> o.name()).distinct().limit(3)
+                    .collect(Collectors.joining(", "));
+            result.add(new Blank("교필: " + g.label(), "교양필수 · " + names, credits));
+            planned += credits;
+        }
+        int needAreas = Math.max(0, e.areasMin() - e.areasDone());
+        double distribution = e.distributionCredits();
+        for (var a : e.areas()) {
+            if (needAreas <= 0) {
+                break;
+            }
+            if (!a.done()) {
+                result.add(new Blank("선필교: " + shortArea(a.name()), "선택필수교양 · " + a.name() + " 영역 1과목", 3));
+                planned += 3;
+                distribution += 3;
+                needAreas--;
+            }
+        }
+        if (e.distributionCreditsMin() != null) {
+            while (distribution < e.distributionCreditsMin()) {
+                result.add(new Blank("선필교", "선택필수교양 · " + fmt(e.distributionCreditsMin()) + "학점까지", 3));
+                planned += 3;
+                distribution += 3;
+            }
+        }
+        double rest = e.totalCreditsMin() - e.totalCredits() - planned;
+        while (rest > 0) {
+            result.add(new Blank("교양 선택", "교양 총 " + fmt(e.totalCreditsMin()) + "학점까지", 3));
+            rest -= 3;
+        }
+        return result;
+    }
+
+    /** "과학기술 상상력" → "과학기술", "인문학적 상상력" → "인문학" */
+    static String shortArea(String name) {
+        if (name == null) {
+            return "";
+        }
+        return name.replace(" 상상력", "").replace("인문학적", "인문학").replace("사회과학적", "사회과학")
+                .replace("융합적", "융합").replace("예술과 스포츠", "예술·스포츠");
+    }
+
+    private static String fmt(double v) {
+        return v == Math.floor(v) ? String.valueOf((int) v) : String.valueOf(v);
+    }
+
+    /** 교양으로 세는 로드맵 빈칸인지 */
+    public static boolean isGeneralBlank(String title) {
+        return title != null && (title.startsWith("교양") || title.startsWith("교필") || title.startsWith("선필교"));
+    }
+
     private Roadmap pickRoadmap(Long userId, Long roadmapId) {
         List<Roadmap> mine = roadmapRepository.findByUserIdOrderByIdAsc(userId);
         if (roadmapId != null) {

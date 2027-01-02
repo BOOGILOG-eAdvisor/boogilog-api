@@ -37,7 +37,6 @@ public class CareerService {
 
     static final int MAX_POPULAR = 5;
     /** 상상력인재학부처럼 아직 트랙을 안 정한 소속. 어느 트랙이든 갈 수 있으니 전체를 본다 */
-    private static final String UNDECIDED_TYPE = "학부";
 
     private final TrackCareerCatalog catalog;
     private final AcademicUnitRepository unitRepository;
@@ -136,8 +135,18 @@ public class CareerService {
             }
             units.retainAll(all.keySet());
         }
-        boolean undecided = units.stream().anyMatch(id -> UNDECIDED_TYPE.equals(all.get(id).getUnitType()));
-        return units.isEmpty() || undecided ? all.keySet() : units;
+        boolean undecided = units.stream().anyMatch(id -> all.get(id).isUndecided());
+        if (units.isEmpty() || undecided) {
+            return all.keySet();
+        }
+        // 컴퓨터공학부처럼 트랙 전 학부면 같은 학부 트랙까지 본다
+        Set<String> parents = units.stream().map(all::get).filter(AcademicUnit::isTrackParent)
+                .map(AcademicUnit::getDepartmentName).collect(Collectors.toSet());
+        if (!parents.isEmpty()) {
+            all.values().stream().filter(u -> parents.contains(u.getDepartmentName()))
+                    .forEach(u -> units.add(u.getUnitId()));
+        }
+        return units;
     }
 
     /** 같은 학부의 모든 트랙. 학부가 없는 학과는 자기 자신만 */
