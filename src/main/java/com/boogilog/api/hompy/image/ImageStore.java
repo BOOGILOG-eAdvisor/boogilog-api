@@ -45,7 +45,7 @@ public class ImageStore implements InitializingBean {
                 + "user_id BIGINT NOT NULL, "
                 + "content_type VARCHAR(50) NOT NULL, "
                 + "image_data " + blob + " NOT NULL, "
-                + "created_at DATETIME NOT NULL)");
+                + "created_at TIMESTAMP NOT NULL)");
     }
 
     private boolean isMysql() {

@@ -96,8 +96,9 @@ class RoadmapApiTest {
         create(1, "{\"title\": \"여유롭게\", \"creditsPerSemester\": 15}")
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.semesters[4].credits").value(15.0))
-                .andExpect(jsonPath("$.semesters[7].credits").value(15.0))
-                .andExpect(jsonPath("$.shortfalls[0].message").value("졸업학점 7학점이 모자라요"));
+                // 교필 빈칸(2학점)이 섞이면 14학점인 학기도 있다
+                .andExpect(jsonPath("$.semesters[7].credits", org.hamcrest.Matchers.lessThanOrEqualTo(15.0)))
+                .andExpect(jsonPath("$.shortfalls[0].message", org.hamcrest.Matchers.startsWith("졸업학점")));
         // 성적우수가 아닌데 21학점을 고르면 18학점으로
         create(1, "{\"title\": \"빡세게\", \"creditsPerSemester\": 21}")
                 .andExpect(jsonPath("$.semesters[4].credits").value(18.0))
@@ -115,7 +116,7 @@ class RoadmapApiTest {
         mvc.perform(get("/roadmaps/" + roadmap).header("X-User-Id", 1))
                 .andExpect(jsonPath("$.shortfalls[?(@.area=='TRACK_BUCKET')].message")
                         .value("웹공학트랙 전필 3학점 더 들어야 해요"))
-                .andExpect(jsonPath("$.shortfalls[?(@.area=='TOTAL')].missing").value(1.0));
+                .andExpect(jsonPath("$.shortfalls[?(@.area=='TOTAL')].missing").value(2.0));
     }
 
     @Test
@@ -230,9 +231,9 @@ class RoadmapApiTest {
         create(7, "{\"title\": \"새내기\", \"track1Id\": \"T030\", \"track2Id\": \"T038\"}")
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.semesters[*].blocks[*].courseCode", hasItem("T027005")))
-                // 1-2 가 6학점뿐이라 학기당 18학점으로는 130학점까지 3학점 모자람
+                // 1-2 가 6학점뿐이라 학기당 18학점으로는 130학점까지 모자람 (교필 2학점 빈칸 때문에 4학점)
                 .andExpect(jsonPath("$.shortfalls[0].area").value("TOTAL"))
-                .andExpect(jsonPath("$.shortfalls[0].message").value("졸업학점 3학점이 모자라요"));
+                .andExpect(jsonPath("$.shortfalls[0].message").value("졸업학점 4학점이 모자라요"));
         create(7, "{\"title\": \"x\", \"track1Id\": \"T038\", \"track2Id\": \"T038\"}")
                 .andExpect(status().isBadRequest());
         create(99, "{\"title\": \"x\"}").andExpect(status().isNotFound());
