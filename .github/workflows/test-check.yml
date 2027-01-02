@@ -1,0 +1,22 @@
+name: test-check
+on:
+  push:
+    branches: [feature/curriculum-extra]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: test
+        run: |
+          chmod +x gradlew
+          if ! ./gradlew test --no-daemon; then
+            grep -rhoa '<failure message="[^"]*' build/test-results | cut -c1-500 | head -30
+            grep -rhoa 'testcase name="[^"]*"[^>]*>\s*<failure' build/test-results | head -30
+            grep -rha "보강 교육과정" build/test-results | head -3
+            exit 1
+          fi
