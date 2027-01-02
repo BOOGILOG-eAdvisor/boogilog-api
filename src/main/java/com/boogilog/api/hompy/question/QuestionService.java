@@ -64,7 +64,7 @@ public class QuestionService {
         Question q = findMine(ownerId, questionId);
         q.answer(request.answer().trim());
         notificationService.notify(q.getAuthorUserId(), ownerId, NotificationKind.QUESTION,
-                name(ownerId) + "님이 답변했어요: \"" + shorten(q.getContent()) + "\"",
+                publicName(ownerId, null) + "님이 답변했어요: \"" + shorten(q.getContent()) + "\"",
                 "/v2/home/senior?userId=" + ownerId);
         return toResponse(q, ownerId);
     }
@@ -89,13 +89,19 @@ public class QuestionService {
                 q.getId(),
                 q.getContent(),
                 q.isAnonymous(),
-                q.isAnonymous() ? "익명" : name(q.getAuthorUserId()),
+                q.isAnonymous() ? "익명" : publicName(q.getAuthorUserId(), viewerId),
                 q.isAnonymous() ? null : q.getAuthorUserId(),
                 q.getAnswer(),
                 q.isAnswered(),
                 Objects.equals(q.getAuthorUserId(), viewerId),
                 q.getAnsweredAt(),
                 q.getCreatedAt());
+    }
+
+    /** 보는 사람에게 보일 이름 (실명 비공개면 별명) */
+    private String publicName(Long userId, Long viewerId) {
+        String n = homeAccess.displayName(homeAccess.privacyOf(userId), userId, viewerId);
+        return n == null ? "부기" : n;
     }
 
     private String name(Long userId) {

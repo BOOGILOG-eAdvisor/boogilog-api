@@ -30,6 +30,16 @@ public class AcademicUnit {
         return "트랙".equals(unitType);
     }
 
+    /** 상상력인재학부처럼 트랙을 아직 안 정한 학부 (소속 학부 이름이 따로 없음) */
+    public boolean isUndecided() {
+        return "학부".equals(unitType) && departmentName == null;
+    }
+
+    /** 컴퓨터공학부처럼 아래에 트랙이 있는 학부 */
+    public boolean isTrackParent() {
+        return "학부".equals(unitType) && departmentName != null;
+    }
+
     /** 화면에 보여줄 이름. 트랙은 "웹공학" → "웹공학트랙" */
     public String getDisplayName() {
         return isTrack() ? unitName + "트랙" : unitName;

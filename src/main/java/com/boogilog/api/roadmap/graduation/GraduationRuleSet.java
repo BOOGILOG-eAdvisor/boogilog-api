@@ -32,6 +32,11 @@ public final class GraduationRuleSet {
                 // 학과 전용 규칙 > 공통 규칙, 이수유형 지정 규칙 > 공통 규칙 순으로 덮어쓴다
                 .sorted(Comparator.comparingInt(GraduationRuleSet::specificity))
                 .forEach(r -> values.put(r.getRequirementKey(), r.getRequirementValue().doubleValue()));
+        // 교양 총학점은 학번별 교양 기준(19~23학번 28, 24학번 이후 31)을 따른다
+        var ge = com.boogilog.api.roadmap.gened.GeneralEducationRules.select(admissionYear, null);
+        if (ge != null) {
+            values.put(RequirementKey.GENERAL_CREDITS, ge.totalMin());
+        }
         values.putIfAbsent(RequirementKey.CAPSTONE_REQUIRED,
                 admissionYear >= Capstone.FROM_ADMISSION_YEAR ? 1.0 : 0.0);
         return new GraduationRuleSet(values);

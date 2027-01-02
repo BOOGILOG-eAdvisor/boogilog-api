@@ -84,13 +84,22 @@ public class HomeAccess {
         return scope == FieldScope.ALL || (scope == FieldScope.TRACK && sameTrack(ownerId, viewerId));
     }
 
+    public PrivacySetting privacyOf(Long ownerId) {
+        return privacyService.find(ownerId);
+    }
+
+    /** 공개 설정을 따른 이름 */
+    public String publicName(Long ownerId, Long viewerId) {
+        return displayName(privacyService.find(ownerId), ownerId, viewerId);
+    }
+
     public boolean canSee(Long ownerId, Long viewerId, String field) {
         return canSee(privacyService.find(ownerId), ownerId, viewerId, field);
     }
 
     /**
      * 보는 사람에게 보일 이름. 주인에게는 항상 실명.
-     * REAL 실명 / NICK 별명(없으면 실명) / ANON "25학번 웹공학트랙 부기"
+     * REAL 실명 / NICK 별명(없으면 익명) / ANON "25학번 웹공학트랙 부기"
      */
     public String displayName(PrivacySetting privacy, Long ownerId, Long viewerId) {
         String real = userRepository.findById(ownerId).map(User::getDisplayName).orElse(null);
@@ -99,7 +108,8 @@ public class HomeAccess {
         }
         return switch (privacy.getDisplayNameMode()) {
             case REAL -> real;
-            case NICK -> introRepository.findById(ownerId).map(HomeIntro::getNickname).filter(n -> !n.isBlank()).orElse(real);
+            case NICK -> introRepository.findById(ownerId).map(HomeIntro::getNickname).filter(n -> n != null && !n.isBlank())
+                    .orElseGet(() -> anonymousName(ownerId));
             case ANON -> anonymousName(ownerId);
         };
     }

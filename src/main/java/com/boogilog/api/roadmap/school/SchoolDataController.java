@@ -5,6 +5,7 @@ import com.boogilog.api.roadmap.school.dto.CourseResponse;
 import com.boogilog.api.roadmap.school.dto.CurriculumCourseResponse;
 import com.boogilog.api.roadmap.school.dto.ProgramResponse;
 import com.boogilog.api.roadmap.school.dto.UnitResponse;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -31,18 +32,35 @@ public class SchoolDataController {
                 ? unitRepository.findAll(org.springframework.data.domain.Sort.by("unitId"))
                 : unitRepository.findByCollegeNameOrderByUnitId(college);
         Set<String> withCurriculum = new HashSet<>(curriculumRepository.findUnitIdsWithCurriculum());
-        return units.stream().map(u -> UnitResponse.of(u, withCurriculum.contains(u.getUnitId()))).toList();
+        List<AcademicUnit> all = unitRepository.findAll();
+        return units.stream().map(u -> UnitResponse.of(u, withCurriculum.contains(u.getUnitId())
+                || (u.isTrackParent() && children(u, all).stream().anyMatch(withCurriculum::contains)))).toList();
     }
 
     /** GET /units/{unitId}/curriculum : 권장 학년·학기 순 */
     @GetMapping("/units/{unitId}/curriculum")
     public List<CurriculumCourseResponse> curriculum(@PathVariable String unitId) {
-        if (!unitRepository.existsById(unitId)) {
-            throw ApiException.notFound("UNIT_NOT_FOUND", "학과·트랙을 찾을 수 없어요");
+        AcademicUnit unit = unitRepository.findById(unitId)
+                .orElseThrow(() -> ApiException.notFound("UNIT_NOT_FOUND", "학과·트랙을 찾을 수 없어요"));
+        if (unit.isTrackParent()) {
+            // 학부는 아래 트랙 교육과정을 합친다. 같은 과목은 한 번만
+            Set<String> seen = new HashSet<>();
+            return curriculumRepository.findByAcademicUnitIdIn(children(unit, unitRepository.findAll())).stream()
+                    .sorted(Comparator.comparing(CurriculumCourse::getRecommendedYear, Comparator.nullsLast(Comparator.naturalOrder()))
+                            .thenComparing(CurriculumCourse::getRecommendedSemester, Comparator.nullsLast(Comparator.naturalOrder()))
+                            .thenComparing(CurriculumCourse::getAcademicUnitId)
+                            .thenComparing(CurriculumCourse::getSourceRow, Comparator.nullsLast(Comparator.naturalOrder())))
+                    .filter(c -> seen.add(c.getCourseCode() == null ? c.getReportedCourseName() : c.getCourseCode()))
+                    .map(CurriculumCourseResponse::of).toList();
         }
         return curriculumRepository
                 .findByAcademicUnitIdOrderByRecommendedYearAscRecommendedSemesterAscSourceRowAsc(unitId)
                 .stream().map(CurriculumCourseResponse::of).toList();
+    }
+
+    private static List<String> children(AcademicUnit parent, List<AcademicUnit> all) {
+        return all.stream().filter(u -> u.isTrack() && parent.getDepartmentName().equals(u.getDepartmentName()))
+                .map(AcademicUnit::getUnitId).toList();
     }
 
     /** GET /courses?keyword=웹&semester=2026-2 : 과목명·과목코드로 찾기. semester 는 그 학기에 열린 과목만 */
