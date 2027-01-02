@@ -55,13 +55,13 @@ class SearchAndProgramApiTest {
     }
 
     @Test
-    @DisplayName("교양도 검색되고, 확인 안 된 학점은 비워 둔다")
+    @DisplayName("교양도 검색되고, 학점은 교양 데이터에서 채운다")
     void searchGeneralCourses() throws Exception {
         mvc.perform(get("/courses").param("keyword", "GEN0912"))
                 .andExpect(jsonPath("$", hasSize(1)))
                 .andExpect(jsonPath("$[0].name").value("퍼실리테이팅과 자기개발"))
                 .andExpect(jsonPath("$[0].category").value("교양"))
-                .andExpect(jsonPath("$[0].credits").value(nullValue()))
+                .andExpect(jsonPath("$[0].credits").value(3))
                 .andExpect(jsonPath("$[0].tracks", hasSize(0)));
         mvc.perform(get("/courses").param("keyword", "GEN1036"))
                 .andExpect(jsonPath("$[0].category").value(nullValue()));
